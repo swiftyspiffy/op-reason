@@ -33,13 +33,16 @@ func ask(ctx context.Context, r request, timeout time.Duration, demo bool) error
 	if demo {
 		title += "   ·   Preview"
 	}
-	strings := []string{title, fmt.Sprintf("%s  ·  PID %d", r.Agent, r.PID), r.Reason, r.Command, r.Target, project, r.Options}
-	var s [7]*C.char
-	for i, v := range strings {
+	values := [...]string{
+		title, fmt.Sprintf("%s  ·  PID %d", r.Agent, r.PID), r.Reason, r.Command, r.Target,
+		r.FromVault, r.ToVault, r.Recipients, r.Options, project,
+	}
+	var s [len(values)]*C.char
+	for i, v := range values {
 		s[i] = C.CString(v)
 		defer C.free(unsafe.Pointer(s[i]))
 	}
-	if C.dialog_open(s[0], s[1], s[2], s[3], s[4], s[5], s[6]) == 0 {
+	if C.dialog_open(s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7], s[8], s[9]) == 0 {
 		return errors.New("no graphical approval window available. Request refused")
 	}
 	defer C.dialog_close()

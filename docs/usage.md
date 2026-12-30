@@ -12,6 +12,13 @@ op --reason "Check access before deploying to staging" vault list >/dev/null
 
 The window shows a summary. Check the command, project and target before approving. **Deny**, Escape, closing the window or letting the timer expire stops the request. **Allow once** starts the command. Confirm any separate authentication prompt in 1Password.
 
+### Review who gets access
+
+- For `item move` and `item mv`, check **To vault** and, if supplied, **From vault**. Moving an item can change who can read it.
+- For `item share`, check **Recipients**. The window lists addresses from every `--emails` flag. Without that flag, **Anyone with the link** can view the copy. Check **Options** for any `--expires-in` or `--view-once` setting.
+
+Use an item name or ID for these commands. The wrapper refuses requests it cannot display safely, including a missing or repeated destination, an empty address or a recipient list over 500 characters. Separate addresses with commas and no spaces.
+
 ### Pass a value to another program
 
 This example assumes you have a program called `deploy` that reads a token from standard input. Replace the sample reference and consumer with your own. In Bash, `pipefail` lets the shell report an error from either command.
@@ -62,7 +69,7 @@ With `jq` installed, list finished requests without displaying reasons or target
 op-reason --log --json | jq -r 'select(.exit != null) | [.time, .agent, .command, .result] | @tsv'
 ```
 
-History lives in `${XDG_STATE_HOME:-~/.local/state}/op-reason/log.jsonl`. The next append after the file reaches 1 MiB rotates it to `log.1.jsonl`, keeping one backup. See [what gets recorded](../SECURITY.md#local-data).
+History lives in `${XDG_STATE_HOME:-~/.local/state}/op-reason/log.jsonl`. The next append after the file reaches 1 MiB rotates it to `log.1.jsonl`, keeping one backup. If the active log is not a regular file with mode `0600`, the wrapper stops before writing or rotating it. See [what gets recorded](../SECURITY.md#local-data).
 
 ## Settings
 

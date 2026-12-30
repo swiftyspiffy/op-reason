@@ -64,7 +64,8 @@ static gboolean key_pressed(GtkEventControllerKey *keys, guint key, guint code,
 }
 
 int dialog_open(const char *title, const char *caller, const char *why,
-                const char *command, const char *target, const char *project, const char *options) {
+                const char *command, const char *target, const char *from_vault, const char *to_vault,
+                const char *recipients, const char *options, const char *project) {
     if (!gtk_init_check()) return 0;
     GtkCssProvider *style = gtk_css_provider_new();
 #if GTK_CHECK_VERSION(4, 12, 0)
@@ -127,8 +128,11 @@ int dialog_open(const char *title, const char *caller, const char *why,
     gtk_widget_add_css_class(details, "details");
     row(details, 0, "Command", command);
     row(details, 1, "Target", target);
-    row(details, 2, "Options", options);
-    row(details, 3, "Project", project);
+    row(details, 2, "From vault", from_vault);
+    row(details, 3, "To vault", to_vault);
+    row(details, 4, "Recipients", recipients);
+    row(details, 5, "Options", options);
+    row(details, 6, "Project", project);
     append(content, details);
 
     GtkWidget *note = label(g_str_has_suffix(title, "Preview") ? "This preview will not run a 1Password command." :

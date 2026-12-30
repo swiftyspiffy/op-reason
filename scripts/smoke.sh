@@ -34,6 +34,19 @@ test "$status" = 2
 grep -Fq -- '--reason' "$tmp/error.log"
 "$bin/op-reason-log" --json | grep -Fq '"result":"refused"'
 
+# A partial recipient list must fail before GTK or 1Password can start.
+status=0
+env -i PATH="$PATH" XDG_CONFIG_HOME="$XDG_CONFIG_HOME" XDG_STATE_HOME="$XDG_STATE_HOME" \
+    "$bin/op" --reason "Test an incomplete share" item share Example --emails 'alice@example.com,' \
+    >/dev/null 2>"$tmp/error.log" || status=$?
+test "$status" = 2
+grep -Fq -- '--emails' "$tmp/error.log"
+grep -F '"command":"op item share"' "$XDG_STATE_HOME/op-reason/log.jsonl" | grep -Fq '"result":"refused"'
+if grep -Fq 'alice@example.com' "$tmp/error.log" "$XDG_STATE_HOME/op-reason/log.jsonl"; then
+    echo 'Refusal disclosed an address' >&2
+    exit 1
+fi
+
 make install BINDIR="$bin"
 make uninstall BINDIR="$bin"
 test ! -e "$bin/op-reason"

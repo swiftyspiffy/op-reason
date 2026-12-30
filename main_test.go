@@ -109,6 +109,7 @@ func TestSummary(t *testing.T) {
 		{[]string{"item", "edit", "Deploy", "password=PRIVATE"}, "op item edit", "Deploy"},
 		{[]string{"item", "get", "https://example.com/?s=PRIVATE"}, "op item get", "[hidden]"},
 		{[]string{"run", "--env-file", "PRIVATE", "--", "sh", "-c", "PRIVATE"}, "op run", ""},
+		{[]string{"run", "--", "helper", "--emails", "PRIVATE", "--destination-vault", "PRIVATE"}, "op run", ""},
 		{[]string{"--session", "PRIVATE", "vault", "list"}, "op [unknown]", ""},
 		{[]string{"item", "get", "--session", "PRIVATE", "work"}, "op item get", ""},
 		{[]string{"item", "edit", "--secret-key", "PRIVATE"}, "op item edit", ""},
@@ -116,7 +117,7 @@ func TestSummary(t *testing.T) {
 		{[]string{"vault", "list", "--format=json"}, "op vault list", ""},
 	} {
 		var r request
-		summarize(&r, tc.args)
+		must(t, summarize(&r, tc.args))
 		if r.Command != tc.command || r.Target != tc.target || strings.Contains(r.Options, "PRIVATE") {
 			t.Errorf("unexpected summary: %+v", r)
 		}
@@ -124,6 +125,74 @@ func TestSummary(t *testing.T) {
 		must(t, err)
 		if bytes.Contains(raw, []byte("PRIVATE")) {
 			t.Errorf("secret in log: %s", raw)
+		}
+	}
+}
+
+func TestAccessSummary(t *testing.T) {
+	t.Setenv("OP_ACCOUNT", "")
+	for _, tc := range []struct {
+		args                                           []string
+		command, target, from, to, recipients, options string
+	}{
+		{[]string{"item", "move", "Deploy", "--current-vault", "Personal", "--destination-vault=Shared"},
+			"op item move", "Deploy", "Personal", "Shared", "", ""},
+		{[]string{"--account=team", "item", "mv", "--destination-vault", "Release team", "Deploy"},
+			"op item mv", "Deploy", "", "Release team", "", "--account team"},
+		{[]string{"item", "share", "Deploy"},
+			"op item share", "Deploy", "", "", "Anyone with the link", ""},
+		{[]string{"item", "share", "--emails=alice@example.com,bob@example.com", "Deploy", "--vault", "QA",
+			"--emails", "sam+dev@example.com", "--view-once", "--expires-in=2h"},
+			"op item share", "QA / Deploy", "", "", "alice@example.com, bob@example.com, sam+dev@example.com", "--view-once   ·   --expires-in 2h"},
+		{[]string{"item", "share", "Deploy", "--emails", "sam@example.com", "--view-once=false"},
+			"op item share", "Deploy", "", "", "sam@example.com", "--view-once=false"},
+	} {
+		var r request
+		must(t, summarize(&r, tc.args))
+		if r.Command != tc.command || r.Target != tc.target || r.FromVault != tc.from ||
+			r.ToVault != tc.to || r.Recipients != tc.recipients || r.Options != tc.options {
+			t.Errorf("unexpected approval for %q: %+v", tc.args, r)
+		}
+		raw, err := json.Marshal(event{request: r})
+		must(t, err)
+		for _, private := range []string{tc.from, tc.to, "@example.com", tc.options} {
+			if private != "" && bytes.Contains(raw, []byte(private)) {
+				t.Errorf("approval details in log: %s", raw)
+			}
+		}
+	}
+}
+
+func TestUnsafeAccessSummary(t *testing.T) {
+	t.Setenv("OP_ACCOUNT", "")
+	for _, args := range [][]string{
+		{"item", "move", "Deploy"},
+		{"item", "move", "-", "--destination-vault", "A"},
+		{"item", "move", "Deploy", "--destination-vault="},
+		{"item", "move", "Deploy", "--destination-vault", "A", "--destination-vault=B"},
+		{"item", "mv", "Deploy", "--destination-vault", "A\u202eB"},
+		{"item", "move", "Deploy", "--current-vault=PRIVATE\n", "--destination-vault", "B"},
+		{"item", "move", "Deploy", "--destination-vault", strings.Repeat("x", 501)},
+		{"item", "share", "Deploy", "--emails"},
+		{"item", "share", "Deploy", "--emails="},
+		{"item", "share", "Deploy", "--emails=a@example.com", "--emails="},
+		{"item", "share", "Deploy", "--emails=a@example.com", "--expires-in"},
+		{"item", "share", "Deploy", "--emails", "a@example.com,"},
+		{"item", "share", "Deploy", "--emails", "a@example.com", "--emails=\nPRIVATE@example.com"},
+		{"item", "share", "Deploy", "--emails", strings.Repeat("a@example.com,", 40) + "b@example.com"},
+		{"item", "share", "Deploy", "--unknown", "PRIVATE", "--emails=a@example.com"},
+		{"item", "share", "https://example.com/PRIVATE", "--emails=a@example.com"},
+	} {
+		var r request
+		err := summarize(&r, args)
+		if err == nil {
+			t.Errorf("accepted incomplete summary for %q", args)
+			continue
+		}
+		raw, marshalErr := json.Marshal(r)
+		must(t, marshalErr)
+		if strings.Contains(err.Error()+string(raw), "PRIVATE") || bytes.Contains(raw, []byte("@example.com")) {
+			t.Errorf("unsafe value in refusal for %q", args)
 		}
 	}
 }
@@ -229,11 +298,31 @@ func TestLogPermissionsAndRotation(t *testing.T) {
 	must(t, err)
 	write(t, filepath.Join(dir, logName), strings.Repeat(" ", 1<<20))
 	must(t, record(dir, request{}, "completed", 0))
-	for _, name := range []string{"", "log.1.jsonl", logName, "log.lock"} {
+	for name, want := range map[string]os.FileMode{"": 0700, "log.1.jsonl": 0600, logName: 0600, "log.lock": 0600} {
 		fi, err := os.Stat(filepath.Join(dir, name))
 		must(t, err)
-		if fi.Mode().Perm()&0077 != 0 {
-			t.Fatalf("insecure permissions for %s", name)
+		if got := fi.Mode().Perm(); got != want {
+			t.Fatalf("mode %04o for %s, want %04o", got, name, want)
+		}
+	}
+}
+
+func TestInsecureLogCannotRotate(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, logName)
+	backup := filepath.Join(dir, "log.1.jsonl")
+	oversized := strings.Repeat("x", 1<<20)
+	write(t, path, oversized)
+	must(t, os.Chmod(path, 0644))
+	write(t, backup, "previous")
+	if err := record(dir, request{}, "requested", -1); err == nil {
+		t.Error("accepted an oversized mode 0644 log")
+	}
+	for file, want := range map[string]string{path: oversized, backup: "previous"} {
+		got, err := os.ReadFile(file)
+		must(t, err)
+		if string(got) != want {
+			t.Errorf("%s changed during refused rotation", filepath.Base(file))
 		}
 	}
 }

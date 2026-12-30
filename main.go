@@ -14,7 +14,7 @@ import (
 )
 
 const opPath = "/usr/bin/op"
-const version = "0.1.0"
+const version = "0.1.1"
 
 const usage = `op-reason — approve one 1Password CLI request at a time
 
@@ -92,7 +92,10 @@ func cli(ctx context.Context, name string, args []string) (int, error) {
 		return 0, nil
 	}
 	reason, raw, problem := parse(args)
-	r := describe(reason, raw)
+	r, summaryErr := describe(reason, raw)
+	if problem == nil {
+		problem = summaryErr
+	}
 	dir, err := stateDir()
 	if err != nil {
 		return 1, err

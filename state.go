@@ -74,15 +74,25 @@ func stateDir() (string, error) {
 	return dir, nil
 }
 
+func checkPrivateFile(fi os.FileInfo) error {
+	if !fi.Mode().IsRegular() || fi.Mode().Perm() != 0600 {
+		return errors.New("op-reason requires a private regular file (mode 0600)")
+	}
+	return nil
+}
+
 func privateFile(path string, flags int) (*os.File, error) {
 	f, err := os.OpenFile(path, flags|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0600)
 	if err != nil {
 		return nil, err
 	}
 	fi, err := f.Stat()
-	if err != nil || !fi.Mode().IsRegular() || fi.Mode().Perm()&0077 != 0 {
+	if err == nil {
+		err = checkPrivateFile(fi)
+	}
+	if err != nil {
 		f.Close()
-		return nil, errors.New("op-reason requires a private regular file (mode 0600)")
+		return nil, err
 	}
 	return f, nil
 }
@@ -143,10 +153,17 @@ func record(dir string, r request, result string, code int) error {
 		}
 	}
 	path := filepath.Join(dir, logName)
-	if fi, err := os.Lstat(path); err == nil && fi.Mode().IsRegular() && fi.Size() >= 1<<20 {
-		if err := os.Rename(path, filepath.Join(dir, "log.1.jsonl")); err != nil {
+	if fi, err := os.Lstat(path); err == nil {
+		if err := checkPrivateFile(fi); err != nil {
 			return err
 		}
+		if fi.Size() >= 1<<20 {
+			if err := os.Rename(path, filepath.Join(dir, "log.1.jsonl")); err != nil {
+				return err
+			}
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
 	f, err := privateFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY)
 	if err != nil {
