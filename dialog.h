@@ -1,5 +1,5 @@
-int dialog_open(const char *title, const char *caller, const char *why,
-                const char *command, const char *target, const char *from_vault, const char *to_vault,
-                const char *recipients, const char *options, const char *project);
+int dialog_open(const char *title, const char *caller, const char *why);
+void dialog_row(int n, const char *name, const char *text);
+void dialog_present(void);
 int dialog_poll(int seconds);
 void dialog_close(void);

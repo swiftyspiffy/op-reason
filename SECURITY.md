@@ -29,6 +29,6 @@ The per-user state directory defaults to `~/.local/state/op-reason`. Its mode is
 | Caller label and PID, project name, Git branch | Full process tree, complete working directory and environment |
 | Request ID, time, result and exit code | Desktop authentication input |
 
-For [item moves and shares](docs/usage.md#review-who-gets-access), the window shows the vaults supplied by `--current-vault` and `--destination-vault` and the recipients supplied by `--emails`. These fields are excluded from the log. Anything you repeat in a reason or target name is still recorded.
+The log keeps the full action for access changes, including grant or revoke. [Approval details](docs/usage.md#review-who-gets-access) such as move destinations, recipients, permission lists, service account names and scopes, field selectors, export paths and file modes stay in the window. A vault or field that appears in a logged target, reference or reason is still recorded.
 
 Names and reasons can themselves reveal sensitive information. Use generic identifiers and never put secret values in them. Keep shell tracing off. Review any diagnostic material before sharing it. Uninstalling leaves your local history in place.

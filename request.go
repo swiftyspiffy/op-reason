@@ -15,18 +15,19 @@ import (
 )
 
 type request struct {
-	ID         string `json:"id"`
-	Agent      string `json:"agent"`
-	PID        int    `json:"pid"`
-	Project    string `json:"project"`
-	Branch     string `json:"branch,omitempty"`
-	Reason     string `json:"reason,omitempty"`
-	Command    string `json:"command"`
-	Target     string `json:"target,omitempty"`
-	FromVault  string `json:"-"`
-	ToVault    string `json:"-"`
-	Recipients string `json:"-"`
-	Options    string `json:"-"`
+	ID         string   `json:"id"`
+	Agent      string   `json:"agent"`
+	PID        int      `json:"pid"`
+	Project    string   `json:"project"`
+	Branch     string   `json:"branch,omitempty"`
+	Reason     string   `json:"reason,omitempty"`
+	Command    string   `json:"command"`
+	Target     string   `json:"target,omitempty"`
+	FromVault  string   `json:"-"`
+	ToVault    string   `json:"-"`
+	Recipients string   `json:"-"`
+	Options    string   `json:"-"`
+	Details    []detail `json:"-"`
 }
 
 func plain(s string) bool {
@@ -157,160 +158,250 @@ func shareRecipients(addresses []string) (string, error) {
 	return list, nil
 }
 
-func summarize(r *request, args []string) error {
-	var words, opts, emails []string
-	var hidden bool
-	var vault, item, from, to string
-argsLoop:
+// Keep positional arguments separate from option values. Only the command
+// allowlist and recognized targets may feed the persistent request fields.
+type arguments struct {
+	words, options []string
+	flags          reviewFlags
+	unknown        bool
+}
+
+func scanArguments(args []string) arguments {
+	a := arguments{flags: make(reviewFlags)}
 	for i := 0; i < len(args); i++ {
-		a := args[i]
-		if a == "--" {
-			if i+1 < len(args) && len(words) > 0 && words[0] == "run" {
-				opts = append(opts, "Program "+identifier(args[i+1]))
+		arg := args[i]
+		if arg == "--" {
+			if len(a.words) > 0 && a.words[0] == "run" {
+				if i+1 < len(args) {
+					a.options = append(a.options, "Program "+identifier(args[i+1]), "Other arguments hidden")
+				}
+			} else {
+				a.words = append(a.words, args[i+1:]...)
 			}
-			hidden = i+1 < len(args) || hidden
 			break
 		}
-		if strings.HasPrefix(a, "-") && a != "-" {
-			flag, v, attached := strings.Cut(a, "=")
+		if !strings.HasPrefix(arg, "-") || arg == "-" {
+			a.words = append(a.words, arg)
+			continue
+		}
+		flag, v, attached := strings.Cut(arg, "=")
+		// Short filename options accept -oPATH and -iPATH.
+		if len(arg) > 2 && (arg[:2] == "-o" || arg[:2] == "-i") && arg[2] != '=' {
+			flag, v, attached = arg[:2], arg[2:], true
+		}
+		switch flag {
+		case "-o":
+			flag = "--out-file"
+		case "-f":
+			flag = "--force"
+		}
+		switch flag {
+		case "--current-vault", "--destination-vault", "--emails", "--expires-in",
+			"--server", "--role", "--permissions", "--vaults", "--vault", "--fields", "--out-file", "--file-mode", "--group", "--user",
+			"--account", "--format", "--encoding", "--environment", "--in-file", "-i", "--env-file", "--template", "--category", "--title", "--url", "--tags":
+			if !attached && i+1 < len(args) {
+				i++
+				v = args[i]
+			}
 			switch flag {
-			case "--current-vault", "--destination-vault", "--emails", "--expires-in",
-				"--vault", "--fields", "--account", "--format", "--encoding", "--out-file", "-o", "--in-file", "-i",
-				"--env-file", "--environment", "--template", "--category", "--file-mode", "--title", "--url", "--tags", "--group", "--user":
-				if !attached && i+1 < len(args) {
-					i++
-					v = args[i]
-				}
-				switch flag {
-				case "--current-vault":
-					hidden = hidden || from != "" || !visibleIdentifier(v)
-					from = identifier(v)
-				case "--destination-vault":
-					hidden = hidden || to != "" || !visibleIdentifier(v)
-					to = identifier(v)
-				case "--emails":
-					emails = append(emails, strings.Split(v, ",")...)
-				case "--vault":
-					hidden = hidden || vault != "" || !visibleIdentifier(v)
-					vault = identifier(v)
-				case "--fields", "--account", "--format", "--encoding", "--environment", "--expires-in":
-					hidden = hidden || v == ""
-					opts = append(opts, flag+" "+identifier(v))
-				default:
-					opts = append(opts, flag+" [hidden]")
-				}
-			case "--view-once", "--reveal", "--otp", "--no-masking", "--force", "-f", "--no-newline", "-n", "--dry-run",
-				"--include-archive", "--share-link", "--generate-password", "--no-color", "--iso-timestamps", "--cache", "--archive", "--all":
-				if attached {
-					if b, err := strconv.ParseBool(v); err == nil {
-						flag += "=" + strconv.FormatBool(b)
-					} else {
-						hidden = true
-					}
-				}
-				opts = append(opts, flag)
+			case "--emails":
+				a.flags[flag] = append(a.flags[flag], strings.Split(v, ",")...)
+			case "--account", "--format", "--encoding", "--environment":
+				a.options = append(a.options, flag+" "+identifier(v))
+			case "--in-file", "-i", "--env-file", "--template", "--category", "--title", "--url", "--tags":
+				a.options = append(a.options, flag+" [hidden]")
 			default:
-				// An unknown option may consume the next word. Never infer a
-				// target name from the value of a secret or future CLI option.
-				hidden = true
-				if !attached {
-					break argsLoop
+				a.flags[flag] = append(a.flags[flag], v)
+			}
+		case "--view-once", "--reveal", "--otp", "--no-masking", "--force", "--no-newline", "-n", "--dry-run",
+			"--can-create-vaults", "--all-servers", "--no-input", "--raw", "--no-warning", "--strict",
+			"--include-archive", "--share-link", "--generate-password", "--no-color", "--iso-timestamps", "--cache", "--archive", "--all":
+			value := "true"
+			if attached {
+				enabled, err := strconv.ParseBool(v)
+				if err != nil {
+					a.unknown = true
+					continue
 				}
+				value = strconv.FormatBool(enabled)
 			}
-			continue
-		}
-		if len(words) == 0 {
-			if !isVerb(a) {
-				words = append(words, "[unknown]")
-				hidden = true
-				break
+			if flag == "--force" || flag == "--can-create-vaults" || flag == "--all-servers" {
+				a.flags[flag] = append(a.flags[flag], value)
 			}
-			words = append(words, a)
-			continue
-		}
-		if len(words) == 1 {
-			switch words[0] {
-			case "read":
-				if strings.HasPrefix(a, "op://") && r.Target == "" {
-					ref, _, _ := strings.Cut(a, "?")
-					ref, _, _ = strings.Cut(ref, "#")
-					if strings.Contains(ref, "=") {
-						ref = "[hidden]"
-					}
-					r.Target = safe(ref)
-					if ref != a {
-						hidden = true
-					}
-				} else {
-					hidden = true
+			if flag != "--can-create-vaults" && flag != "--all-servers" {
+				if attached {
+					flag += "=" + value
 				}
-				continue
-			case "run", "inject", "whoami", "signin", "signout", "update":
-				hidden = true
-				continue
+				a.options = append(a.options, flag)
 			}
-			if isVerb(a) {
-				words = append(words, a)
-			} else {
-				words = append(words, "[unknown]")
-				hidden = true
-				break
-			}
-			continue
-		}
-		if len(words) == 2 && words[1] == "template" && isVerb(a) {
-			words = append(words, a)
-			continue
-		}
-		switch words[1] {
-		case "get", "edit", "delete", "rm", "move", "mv", "share":
-			if item == "" && (words[0] == "item" || words[0] == "document" || words[0] == "vault") {
-				item = identifier(a)
-				hidden = hidden || a == ""
-				if a == "-" {
-					item = "Input from stdin"
-					hidden = true
-				}
-				continue
+		default:
+			// An unknown flag may consume the next word. Never infer a target
+			// from the value of a secret or future CLI option.
+			a.unknown = true
+			if !attached {
+				return a
 			}
 		}
-		hidden = true
 	}
-	if item != "" {
-		r.Target = item
-		if vault != "" {
-			r.Target = vault + " / " + item
-		}
-	} else if r.Target == "" {
-		r.Target = vault
+	return a
+}
+
+func commandWords(words []string) (string, []string) {
+	if len(words) == 0 || !isVerb(words[0]) {
+		return "op [unknown]", nil
 	}
-	if account := os.Getenv("OP_ACCOUNT"); account != "" && !strings.Contains(strings.Join(opts, " "), "--account ") {
-		opts = append(opts, "Account "+identifier(account))
+	n := 1
+	switch words[0] {
+	case "read", "run", "inject", "whoami", "signin", "signout", "update":
+	default:
+		if len(words) > 1 {
+			if !isVerb(words[1]) {
+				return "op " + words[0] + " [unknown]", nil
+			}
+			n = 2
+			switch words[0] + " " + words[1] {
+			case "item template", "vault user", "vault group", "group user", "connect vault", "connect group", "connect token", "connect server":
+				if len(words) > 2 && isVerb(words[2]) {
+					n = 3
+				}
+			}
+		}
+	}
+	return "op " + strings.Join(words[:n], " "), words[n:]
+}
+
+func summarize(r *request, args []string) error {
+	a := scanArguments(args)
+	f := a.flags
+	command, pos := commandWords(a.words)
+	r.Command = command
+	creation := command == "op service-account create" || command == "op connect token create" || command == "op connect server create"
+	access := strings.HasSuffix(command, " grant") || strings.HasSuffix(command, " revoke")
+	move := command == "op item move" || command == "op item mv"
+	share := command == "op item share"
+	export := f["--out-file"] != nil || f["--file-mode"] != nil
+	selecting := f["--fields"] != nil
+	// A partially parsed operation must never conceal an action or scope.
+	if a.unknown {
+		switch command {
+		case "op [unknown]", "op item", "op item get", "op item template", "op item template get", "op document", "op document get",
+			"op read", "op inject", "op service-account", "op vault", "op group", "op vault user", "op vault group",
+			"op group user", "op connect", "op connect vault", "op connect group", "op connect token", "op connect server":
+			return errIncomplete
+		}
+		if access || creation || move || share || export || selecting {
+			return errIncomplete
+		}
+	}
+	if err := f.validate(creation); err != nil {
+		return err
+	}
+	var first string
+	if len(pos) > 0 {
+		first = pos[0]
+	}
+	hidden := a.unknown || strings.Contains(command, "[unknown]")
+	// A service account's entire scope belongs only in the window.
+	if !creation {
+		r.Target = f.get("--vault")
+		if !access {
+			for _, key := range []string{"--user", "--group", "--role", "--permissions", "--server", "--vaults"} {
+				if f[key] != nil {
+					a.options = append(a.options, key+" [hidden]")
+				}
+			}
+		}
+		if v := f.get("--expires-in"); v != "" {
+			a.options = append(a.options, "--expires-in "+v)
+		}
+	}
+	switch command {
+	case "op read":
+		if strings.HasPrefix(first, "op://") {
+			ref, _, _ := strings.Cut(first, "?")
+			ref, _, _ = strings.Cut(ref, "#")
+			if strings.Contains(ref, "=") {
+				ref = "[hidden]"
+			}
+			r.Target = safe(ref)
+			hidden = hidden || ref != first || len(pos) > 1
+		} else {
+			hidden = true
+		}
+	case "op item get", "op item edit", "op item delete", "op item rm", "op item move", "op item mv", "op item share",
+		"op document get", "op document edit", "op document delete", "op document rm",
+		"op vault get", "op vault edit", "op vault delete", "op vault rm":
+		if first != "" {
+			target := identifier(first)
+			if first == "-" {
+				target = "Input from stdin"
+			}
+			if r.Target != "" {
+				target = r.Target + " / " + target
+			}
+			r.Target = target
+		}
+		hidden = hidden || len(pos) > 1
+	default:
+		hidden = hidden || len(pos) > 0 && !creation
+	}
+	if account := os.Getenv("OP_ACCOUNT"); account != "" && !strings.Contains(strings.Join(a.options, " "), "--account ") {
+		a.options = append(a.options, "Account "+identifier(account))
 	}
 	if hidden {
-		opts = append(opts, "Other arguments hidden")
+		a.options = append(a.options, "Other arguments hidden")
 	}
-	if len(words) == 0 {
-		words = []string{"[unknown]"}
+	r.Options = safe(strings.Join(a.options, "   ·   "))
+	if (creation || access || move || share || selecting) && (hidden || strings.Contains(r.Options, "[hidden]")) {
+		return errIncomplete
 	}
-	r.Command = "op " + strings.Join(words, " ")
-	r.Options = safe(strings.Join(opts, "   ·   "))
 
-	// A partial summary is unsafe when the command changes who can see an item.
-	incomplete := hidden || !visibleIdentifier(item) || strings.Contains(r.Options, "[hidden]")
-	switch r.Command {
-	case "op item move", "op item mv":
-		if incomplete || to == "" || len(emails) != 0 {
+	switch {
+	case move:
+		if !visibleIdentifier(first) || f.get("--destination-vault") == "" || f["--emails"] != nil {
 			return errors.New("cannot safely display this move. Use an item name or ID and one --destination-vault")
 		}
-		r.FromVault, r.ToVault = from, to
-	case "op item share":
-		if incomplete || from != "" || to != "" {
+		r.add("From vault", f.get("--current-vault"))
+		r.add("To vault", f.get("--destination-vault"))
+	case share:
+		if !visibleIdentifier(first) || f["--current-vault"] != nil || f["--destination-vault"] != nil {
 			return errors.New("cannot safely display this share. Use an item name or ID and supported sharing flags")
 		}
-		var err error
-		r.Recipients, err = shareRecipients(emails)
-		return err
+		recipients, err := shareRecipients(f["--emails"])
+		if err != nil {
+			return err
+		}
+		r.add("Recipients", recipients)
+	case access:
+		if err := r.access(f); err != nil {
+			return err
+		}
+	case creation:
+		if len(pos) != 1 {
+			return errIncomplete
+		}
+		if err := r.creation(first, f); err != nil {
+			return err
+		}
+	case selecting:
+		if command != "op item get" {
+			return errIncomplete
+		}
+		if err := r.fields(f["--fields"]); err != nil {
+			return err
+		}
+	}
+	if export {
+		if err := r.export(f); err != nil {
+			return err
+		}
+	}
+	total := 0
+	for _, d := range r.Details {
+		total += utf8.RuneCountInString(d.value)
+	}
+	if total > 500 {
+		return errors.New("approval details exceed the 500-character limit")
 	}
 	return nil
 }

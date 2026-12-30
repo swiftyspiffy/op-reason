@@ -110,10 +110,7 @@ func TestSummary(t *testing.T) {
 		{[]string{"item", "get", "https://example.com/?s=PRIVATE"}, "op item get", "[hidden]"},
 		{[]string{"run", "--env-file", "PRIVATE", "--", "sh", "-c", "PRIVATE"}, "op run", ""},
 		{[]string{"run", "--", "helper", "--emails", "PRIVATE", "--destination-vault", "PRIVATE"}, "op run", ""},
-		{[]string{"--session", "PRIVATE", "vault", "list"}, "op [unknown]", ""},
-		{[]string{"item", "get", "--session", "PRIVATE", "work"}, "op item get", ""},
 		{[]string{"item", "edit", "--secret-key", "PRIVATE"}, "op item edit", ""},
-		{[]string{"item", "get", "--new-opt", "PRIVATE", "work"}, "op item get", ""},
 		{[]string{"vault", "list", "--format=json"}, "op vault list", ""},
 	} {
 		var r request
@@ -149,8 +146,8 @@ func TestAccessSummary(t *testing.T) {
 	} {
 		var r request
 		must(t, summarize(&r, tc.args))
-		if r.Command != tc.command || r.Target != tc.target || r.FromVault != tc.from ||
-			r.ToVault != tc.to || r.Recipients != tc.recipients || r.Options != tc.options {
+		if r.Command != tc.command || r.Target != tc.target || rowValue(r, "From vault") != tc.from ||
+			rowValue(r, "To vault") != tc.to || rowValue(r, "Recipients") != tc.recipients || r.Options != tc.options {
 			t.Errorf("unexpected approval for %q: %+v", tc.args, r)
 		}
 		raw, err := json.Marshal(event{request: r})

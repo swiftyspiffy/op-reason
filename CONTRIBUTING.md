@@ -30,11 +30,12 @@ The [CI workflow](.github/workflows/ci.yml) checks formatting, module files, tes
 | Area | Start here |
 | --- | --- |
 | CLI options and approval flow | [main.go](main.go) |
-| Caller detection, Git context and safe summaries | [request.go](request.go) |
+| Caller detection, Git context and command parsing | [request.go](request.go) |
+| Approval details and safety checks | [approval.go](approval.go) |
 | Approval timer and native window | [dialog.go](dialog.go) and [dialog.c](dialog.c) |
 | Terminal isolation, streams and cancellation | [run.go](run.go) |
 | Settings, locks and local history | [state.go](state.go) |
-| Regression tests | [main_test.go](main_test.go) and [scripts/smoke.sh](scripts/smoke.sh) |
+| Regression tests | [main_test.go](main_test.go), [approval_test.go](approval_test.go) and [scripts/smoke.sh](scripts/smoke.sh) |
 
 Keep changes focused. Add a regression test for behavior changes and update the affected docs. Keep sample data fictional. When changing argument handling, test both the visible summary and the JSON record for sensitive values. Format Go files with `gofmt` and run both test targets before submitting.
 

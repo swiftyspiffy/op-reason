@@ -17,7 +17,17 @@ The window shows a summary. Check the command, project and target before approvi
 - For `item move` and `item mv`, check **To vault** and, if supplied, **From vault**. Moving an item can change who can read it.
 - For `item share`, check **Recipients**. The window lists addresses from every `--emails` flag. Without that flag, **Anyone with the link** can view the copy. Check **Options** for any `--expires-in` or `--view-once` setting.
 
-Use an item name or ID for these commands. The wrapper refuses requests it cannot display safely, including a missing or repeated destination, an empty address or a recipient list over 500 characters. Separate addresses with commas and no spaces.
+Use an item name or ID for these commands. Separate addresses with commas and no spaces.
+
+For vault, group and Connect access changes, check the full action, including **grant** or **revoke**, and the person, group or server affected. A vault revocation without specific permissions shows **Revoke all access**. For a new service account, check each **Vault** row, the expiration and whether the account can create vaults. A vault with no explicit permissions defaults to `read_items`.
+
+### Review fields and file exports
+
+For `item get`, **Fields** shows the requested field names, `label=` selectors and `type=` selectors. Repeated and comma-separated selections appear together. The window never fetches field values.
+
+When the CLI writes directly to a file with `--out-file` or `-o`, check **Output file** and **File mode**. The wrapper displays relative paths under the working directory, preserving symlinks and `..` components. It warns about group or other access and forced overwrites. The mode describes the request. The wrapper does not check the resulting file. Shell redirection and other programs' file writes are outside the wrapper's view.
+
+The wrapper refuses incomplete or ambiguous details such as duplicate output paths, unrecognized field assignments, empty recipients or unsafe characters. The extra detail rows have a combined limit of 500 characters. Scroll through longer requests before approving.
 
 ### Pass a value to another program
 

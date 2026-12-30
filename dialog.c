@@ -3,6 +3,7 @@
 
 static GtkWindow *window;
 static GtkLabel *timer;
+static GtkWidget *details;
 static int decision, last_second;
 
 static const char css[] =
@@ -12,7 +13,7 @@ static const char css[] =
     ".title {font-weight: 700; font-size: 17px;}"
     ".muted {color: #b4bdcd; font-size: 13px;}"
     ".time {font-family: monospace; font-size: 13px; color: #bbc7d9;}"
-    ".urgent {color: #ffb78c;}"
+    ".urgent, .value.urgent {color: #ffb78c;}"
     ".why {font-size: 19px; font-weight: 600; margin-bottom: 18px;}"
     ".details {background: #252b36; border-radius: 11px; padding: 16px; border: 1px solid #343e4d;}"
     ".value {font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #e5efff;}"
@@ -38,15 +39,16 @@ static GtkWidget *label(const char *text, const char *style) {
     return widget;
 }
 
-static void row(GtkWidget *grid, int n, const char *name, const char *text) {
+void dialog_row(int n, const char *name, const char *text) {
     if (!*text) return;
     GtkWidget *key = label(name, "muted");
     gtk_widget_set_valign(key, GTK_ALIGN_START);
     GtkWidget *value = label(text, "value");
     if (n == 1) gtk_widget_add_css_class(value, "target");
+    if (g_str_equal(name, "Warning")) gtk_widget_add_css_class(value, "urgent");
     gtk_widget_set_hexpand(value, TRUE);
-    gtk_grid_attach(GTK_GRID(grid), key, 0, n, 1, 1);
-    gtk_grid_attach(GTK_GRID(grid), value, 1, n, 1, 1);
+    gtk_grid_attach(GTK_GRID(details), key, 0, n, 1, 1);
+    gtk_grid_attach(GTK_GRID(details), value, 1, n, 1, 1);
 }
 
 static void clicked(GtkButton *button, gpointer data) {
@@ -63,9 +65,7 @@ static gboolean key_pressed(GtkEventControllerKey *keys, guint key, guint code,
     return TRUE;
 }
 
-int dialog_open(const char *title, const char *caller, const char *why,
-                const char *command, const char *target, const char *from_vault, const char *to_vault,
-                const char *recipients, const char *options, const char *project) {
+int dialog_open(const char *title, const char *caller, const char *why) {
     if (!gtk_init_check()) return 0;
     GtkCssProvider *style = gtk_css_provider_new();
 #if GTK_CHECK_VERSION(4, 12, 0)
@@ -122,17 +122,10 @@ int dialog_open(const char *title, const char *caller, const char *why,
     GtkWidget *content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll), content);
     append(content, label(why, "why"));
-    GtkWidget *details = gtk_grid_new();
+    details = gtk_grid_new();
     gtk_grid_set_column_spacing(GTK_GRID(details), 20);
     gtk_grid_set_row_spacing(GTK_GRID(details), 12);
     gtk_widget_add_css_class(details, "details");
-    row(details, 0, "Command", command);
-    row(details, 1, "Target", target);
-    row(details, 2, "From vault", from_vault);
-    row(details, 3, "To vault", to_vault);
-    row(details, 4, "Recipients", recipients);
-    row(details, 5, "Options", options);
-    row(details, 6, "Project", project);
     append(content, details);
 
     GtkWidget *note = label(g_str_has_suffix(title, "Preview") ? "This preview will not run a 1Password command." :
@@ -150,8 +143,11 @@ int dialog_open(const char *title, const char *caller, const char *why,
     append(actions, allow);
     append(box, actions);
     gtk_window_set_focus(window, deny);
-    gtk_window_present(window);
     return 1;
+}
+
+void dialog_present(void) {
+    gtk_window_present(window);
 }
 
 int dialog_poll(int seconds) {

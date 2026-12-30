@@ -11,7 +11,7 @@ body:
     attributes:
       label: Environment
       description: Include your distribution, desktop, display server and the versions from op-reason --version and op --version.
-      placeholder: Ubuntu 24.04, GNOME, Wayland, op-reason 0.1.0, CLI 2.x
+      placeholder: Ubuntu 24.04, GNOME, Wayland, op-reason 0.1.2, CLI 2.x
     validations:
       required: true
   - type: textarea
