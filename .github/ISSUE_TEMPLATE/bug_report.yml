@@ -1,0 +1,30 @@
+name: Bug report
+description: Report a reproducible problem with the Linux wrapper.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For security concerns, follow the [private reporting instructions](https://github.com/swiftyspiffy/op-reason/blob/main/SECURITY.md).
+        Use fictional names. Omit secrets, actual vault references, raw logs and screenshots of real requests.
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Include your distribution, desktop, display server and the versions from op-reason --version and op --version.
+      placeholder: Ubuntu 24.04, GNOME, Wayland, op-reason 0.1.0, CLI 2.x
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Can you reproduce this with the preview or a fictional command?
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Expected and actual behavior
+      description: Describe the result and include the exit code if relevant.
+    validations:
+      required: true

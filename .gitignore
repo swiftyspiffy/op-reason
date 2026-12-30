@@ -1,3 +1,15 @@
+# Local builds and test output
 /op-reason
 /dist/
 /coverage.out
+*.test
+
+# Local configuration and request records
+.env
+.env.*
+!.env.example
+/config.json
+*.jsonl
+*.log
+/request.lock
+/log.lock

@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     viewBox="0 0 1024 188" width="1024" height="188" role="img" aria-labelledby="title description">
+  <title id="title">op-reason</title>
+  <desc id="description">A terminal prompt inside a speech bubble, surrounded by blue and teal contour lines.</desc>
+  <defs>
+    <linearGradient id="night" x2="1" y2=".3">
+      <stop stop-color="#0b2844"/>
+      <stop offset=".46" stop-color="#101a2b"/>
+      <stop offset=".68" stop-color="#121d31"/>
+      <stop offset="1" stop-color="#172956"/>
+    </linearGradient>
+    <linearGradient id="ice" x1="0" y1="0" x2=".9" y2="1">
+      <stop stop-color="#7ef6dd"/>
+      <stop offset=".58" stop-color="#73c5ff"/>
+      <stop offset="1" stop-color="#7795ff"/>
+    </linearGradient>
+    <linearGradient id="haze">
+      <stop stop-color="#66e5dc" stop-opacity=".55"/>
+      <stop offset=".34" stop-color="#66e5dc" stop-opacity="0"/>
+      <stop offset=".66" stop-color="#8baaff" stop-opacity="0"/>
+      <stop offset="1" stop-color="#86aaff" stop-opacity=".65"/>
+    </linearGradient>
+    <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="6" cy="6" r=".95" fill="#b2d4ff" opacity=".12"/>
+    </pattern>
+    <clipPath id="edge"><rect width="1024" height="188" rx="22"/></clipPath>
+    <path id="line" d="M-15 157 C115 159 89 15 221 43 S367 214 490 160 S654 -17 776 89 S969 38 1040 42"/>
+    <g id="lines">
+      <use xlink:href="#line"/>
+      <use xlink:href="#line" y="10"/>
+      <use xlink:href="#line" y="20"/>
+      <use xlink:href="#line" y="30"/>
+      <use xlink:href="#line" y="40"/>
+    </g>
+  </defs>
+  <g clip-path="url(#edge)">
+    <rect width="1024" height="188" fill="url(#night)"/>
+    <rect width="1024" height="188" fill="url(#dots)"/>
+    <g fill="none" stroke="url(#haze)" stroke-width="1.25">
+      <use xlink:href="#lines" y="-100" opacity=".48"/>
+      <use xlink:href="#lines" y="-50" opacity=".75"/>
+      <use xlink:href="#lines"/>
+      <use xlink:href="#lines" y="50" opacity=".75"/>
+      <use xlink:href="#lines" y="100" opacity=".48"/>
+    </g>
+    <g transform="translate(278 45)">
+      <path fill="url(#ice)" d="M0 25Q0 3 22 3H80Q102 3 102 25V63Q102 85 80 85H47L22 101Q16 105 16 97V84Q0 81 0 63Z"/>
+      <path d="M25 28L43 44 25 60M53 59H76" fill="none" stroke="#10243a" stroke-linecap="round" stroke-linejoin="round" stroke-width="9"/>
+    </g>
+    <text x="402" y="116" fill="#f2f8ff" font-size="76" font-family="Inter, DejaVu Sans, sans-serif"
+          font-weight="700" letter-spacing="-3">op<tspan fill="#75d6f9">-</tspan>reason</text>
+  </g>
+</svg>

@@ -18,8 +18,8 @@ const version = "0.1.0"
 
 const usage = `op-reason — approve one 1Password CLI request at a time
 
-  op --reason "Check the staging deployment" read op://Staging/Deploy/token
-  op --reason "Check available vaults" vault list
+  op --reason "Check which vaults are available" vault list >/dev/null
+  op --reason "Check the staging token is readable" read op://Staging/Deployment/token >/dev/null
   op-reason --log [--json]
   op-reason --demo
   op-reason --version
@@ -68,15 +68,27 @@ func cli(ctx context.Context, name string, args []string) (int, error) {
 		return 1, err
 	}
 	if len(args) == 1 && args[0] == "--demo" {
-		r := describe("Check the staging deployment before restarting the API", []string{"read", "op://Staging/Deployment/API token"})
-		r.Agent = "Codex via T3 Code"
-		r.Project = "example-api"
-		r.Branch = "main"
-		err := ask(ctx, r, cfg.approvalTimeout(), true)
-		if err != nil {
-			return 1, err
+		// Keep previews reproducible and independent of the real project and process tree.
+		r := request{
+			Agent:   "Codex",
+			PID:     4182,
+			Project: "example-api",
+			Branch:  "main",
+			Reason:  "Read the deploy token to restart the staging API",
+			Command: "op read",
+			Target:  "op://Staging/Deployment/token",
 		}
-		fmt.Println("Demo approved. No 1Password command was run.")
+		err := ask(ctx, r, cfg.approvalTimeout(), true)
+		switch {
+		case errors.Is(err, errDenied):
+			fmt.Println("Preview closed. No 1Password command was run.")
+		case errors.Is(err, context.DeadlineExceeded):
+			fmt.Println("Preview timed out. No 1Password command was run.")
+		case err != nil:
+			return 1, err
+		default:
+			fmt.Println("Preview approved. No 1Password command was run.")
+		}
 		return 0, nil
 	}
 	reason, raw, problem := parse(args)
@@ -194,7 +206,8 @@ func parse(args []string) (string, []string, error) {
 		if value == "" {
 			continue
 		}
-		if key == "OP_SESSION" || strings.HasPrefix(key, "OP_SESSION_") || key == "OP_SERVICE_ACCOUNT_TOKEN" || key == "OP_CONNECT_HOST" || key == "OP_CONNECT_TOKEN" ||
+		if key == "OP_SESSION" || strings.HasPrefix(key, "OP_SESSION_") ||
+			key == "OP_SERVICE_ACCOUNT_TOKEN" || key == "OP_CONNECT_HOST" || key == "OP_CONNECT_TOKEN" ||
 			(key == "OP_BIOMETRIC_UNLOCK_ENABLED" && !strings.EqualFold(value, "true")) {
 			return why, args, errors.New("this wrapper requires desktop authentication. Remove service, Connect or session credentials and enable app integration")
 		}

@@ -1,0 +1,92 @@
+# Using op-reason
+
+[Overview and installation](../README.md) · [Security](../SECURITY.md)
+
+## Make a request
+
+Put `--reason` before the command. Describe what you need and why in one line of up to 500 printable characters. The wrapper removes the reason before it starts the CLI. Both `--reason "…"` and `--reason="…"` work.
+
+```sh
+op --reason "Check access before deploying to staging" vault list >/dev/null
+```
+
+The window shows a summary. Check the command, project and target before approving. **Deny**, Escape, closing the window or letting the timer expire stops the request. **Allow once** starts the command. Confirm any separate authentication prompt in 1Password.
+
+### Pass a value to another program
+
+This example assumes you have a program called `deploy` that reads a token from standard input. Replace the sample reference and consumer with your own. In Bash, `pipefail` lets the shell report an error from either command.
+
+```bash
+set -o pipefail
+op --reason "Read the deploy token to restart the staging API" \
+  read "op://Staging/Deployment/token" | ./deploy --token-stdin
+```
+
+Use a consumer that handles empty input safely. A shell starts both sides of a pipeline even if you later deny the request. Avoid printing values, passing them in command arguments or enabling shell tracing.
+
+Only one request runs at a time per state directory. The lock lasts until the CLI exits. Run wrapped commands sequentially. Piping one wrapped command into another or nesting one inside `op run` can cause a queue timeout. Redirected input works, but the private terminal does not forward interactive keystrokes.
+
+### Coding agents
+
+The wrapper works with ordinary shell commands. No agent plugin is required. A project instruction can be as short as this.
+
+> For 1Password CLI access, use `~/.local/bin/op --reason "…" <command>`. State which credential you need and what you will do with it. Keep values out of chat, logs and command arguments. Wait for the owner to approve. If a request is denied or times out, stop and report it. Do not bypass the wrapper or retry without permission.
+
+## Commands
+
+| Command | Behavior |
+| --- | --- |
+| `op-reason --demo` | Open the sample window without accessing 1Password. |
+| `op-reason --help` | Show wrapper usage. |
+| `op-reason --version` | Print the wrapper version. |
+| `op --version` or `op item get --help` | Ask the packaged CLI for its version or help without a prompt. |
+| `op-reason-log` or `op-reason --log` | Show the last 20 requests with a final outcome. |
+| `op-reason --log --json` | Print all retained events as JSON Lines. |
+
+### Read the history
+
+Events with the same `id` belong to one request. A typical success records `requested`, `allowed`, then `completed`. An `allowed` event means you gave local permission. Authentication or the command itself can still fail.
+
+| Result | What happened |
+| --- | --- |
+| `refused` | Missing reason, invalid arguments or incompatible authentication settings. |
+| `queue-error` | The request lock was busy or unavailable. |
+| `denied`, `expired`, `prompt-error` | The local approval step stopped the request. |
+| `dismissed` | The CLI reported that its authorization prompt was dismissed. |
+| `completed`, `failed` | The command succeeded or reported an error. |
+| `timed-out`, `interrupted` | The command exceeded its deadline or the wrapper received a signal. |
+
+With `jq` installed, list finished requests without displaying reasons or targets.
+
+```sh
+op-reason --log --json | jq -r 'select(.exit != null) | [.time, .agent, .command, .result] | @tsv'
+```
+
+History lives in `${XDG_STATE_HOME:-~/.local/state}/op-reason/log.jsonl`. The next append after the file reaches 1 MiB rotates it to `log.1.jsonl`, keeping one backup. See [what gets recorded](../SECURITY.md#local-data).
+
+## Settings
+
+The optional file `${XDG_CONFIG_HOME:-~/.config}/op-reason/config.json` accepts these timeout settings. Omitted fields keep their defaults.
+
+```json
+{
+  "approval_timeout_seconds": 90,
+  "queue_timeout_seconds": 120,
+  "command_timeout_seconds": 300
+}
+```
+
+The approval and queue timers each accept 1–3,600 seconds. The command timer accepts 1–86,400 seconds and includes 1Password authentication. For `op run`, it also includes the lifetime of the child command.
+
+## Troubleshooting
+
+| Symptom | Check |
+| --- | --- |
+| No wrapper appears | Run `command -v op`. Put `$HOME/.local/bin` before `/usr/bin` in PATH and refresh the shell with `hash -r` or open a new terminal. |
+| Missing reason | Put `--reason` first, before any CLI flags or subcommands. |
+| No graphical window | Try `op-reason --demo` from your local graphical session. Headless CI and unattended jobs cannot answer the prompt. |
+| Desktop authentication required | Check desktop integration. A session token, service account or Connect environment is incompatible with this wrapper. |
+| Private state error | The state directory must be owned privately with mode `0700` and regular log and lock files with mode `0600`. Check ownership before changing any permissions. |
+| Busy queue | Finish or deny the pending request. Check for nested calls or long-running commands. |
+
+Wrapper exit codes include `1` for denial or setup failure, `2` for invalid usage, `75` for a queue error, `124` for a timeout and `130` for interruption. When the CLI runs, its own exit code can overlap. Use the history to distinguish them.

@@ -23,6 +23,7 @@ func must(t *testing.T, err error) {
 		t.Fatal(err)
 	}
 }
+
 func write(t *testing.T, path, text string) {
 	t.Helper()
 	must(t, os.MkdirAll(filepath.Dir(path), 0700))
@@ -36,7 +37,18 @@ func TestReason(t *testing.T) {
 			t.Setenv(key, "")
 		}
 	}
-	for _, argv := range [][]string{{}, {"vault", "list"}, {"--reason", "   ", "whoami"}, {"--reason=why"}, {"--reason", "foo\u202ebar", "read"}, {"--reason", "x\ny", "read"}, {"--reason", "x", "--session=dummy", "read"}, {"--reason=x", "--config", "/tmp", "read"}, {"--reason=first", "--reason=second", "read"}} {
+	for _, argv := range [][]string{
+		{},
+		{"vault", "list"},
+		{"--reason", "   ", "whoami"},
+		{"--reason=why"},
+		{"--reason", "foo\u202ebar", "read"},
+		{"--reason", "x\ny", "read"},
+		{"--reason", "x", "--session=dummy", "read"},
+		{"--reason=x", "--config", "/tmp", "read"},
+		{"--reason=first", "--reason=second", "read"},
+		{"--reason", strings.Repeat("x", 501), "vault", "list"},
+	} {
 		if _, _, err := parse(argv); err == nil {
 			t.Errorf("accepted %q", argv)
 		}
@@ -60,17 +72,31 @@ func TestReason(t *testing.T) {
 }
 
 func TestHelp(t *testing.T) {
-	for _, argv := range [][]string{{"--help"}, {"--version"}, {"help", "item"}, {"vault", "list", "-h"}, {"item", "template", "get", "--help"}} {
+	for _, argv := range [][]string{
+		{"--help"},
+		{"--version"},
+		{"help", "item"},
+		{"vault", "list", "-h"},
+		{"item", "template", "get", "--help"},
+	} {
 		if !isHelp(argv) {
 			t.Errorf("missed %q", argv)
 		}
 	}
-	for _, argv := range [][]string{{"run", "--", "sh", "--help"}, {"--version", "read"}, {"read", "op://a/b/c", "-h"}, {"--help", "read"}, {"read", "--help", "foo"}} {
+	for _, argv := range [][]string{
+		{"run", "--", "sh", "--help"},
+		{"--version", "read"},
+		{"read", "op://a/b/c", "-h"},
+		{"--help", "read"},
+		{"read", "--help", "foo"},
+		{"run", "bash", "--help"},
+	} {
 		if isHelp(argv) {
 			t.Errorf("unsafe exemption %q", argv)
 		}
 	}
 }
+
 func TestSummary(t *testing.T) {
 	t.Setenv("OP_ACCOUNT", "")
 	for _, tc := range []struct {
@@ -104,8 +130,12 @@ func TestSummary(t *testing.T) {
 
 func TestAttribution(t *testing.T) {
 	for _, tc := range []struct{ agent, host, want string }{
-		{"codex", "t3code", "Codex via T3 Code"}, {"claude", "t3", "Claude Code via T3 Code"},
-		{"claude", "bash", "Claude Code"}, {"codex", "node", "Codex"}, {"bash", "t3code", "T3 Code"}, {"other", "bash", "Unknown"},
+		{"codex", "t3code", "Codex via T3 Code"},
+		{"claude", "t3", "Claude Code via T3 Code"},
+		{"claude", "bash", "Claude Code"},
+		{"codex", "node", "Codex"},
+		{"bash", "t3code", "T3 Code"},
+		{"other", "bash", "Unknown"},
 	} {
 		dir := t.TempDir()
 		for i, name := range []string{"a (b)", tc.agent, tc.host} {
@@ -124,9 +154,12 @@ func TestApproval(t *testing.T) {
 		exit                  int
 		ran                   bool
 	}{
-		{"denied", errDenied, nil, 1, false}, {"expired", context.DeadlineExceeded, nil, 124, false},
-		{"prompt-error", errors.New("no display"), nil, 1, false}, {"completed", nil, nil, 0, true},
-		{"dismissed", nil, errDismissed, 1, true}, {"failed", nil, nil, 42, true},
+		{"denied", errDenied, nil, 1, false},
+		{"expired", context.DeadlineExceeded, nil, 124, false},
+		{"prompt-error", errors.New("no display"), nil, 1, false},
+		{"completed", nil, nil, 0, true},
+		{"dismissed", nil, errDismissed, 1, true},
+		{"failed", nil, nil, 42, true},
 	} {
 		t.Run(tc.result, func(t *testing.T) {
 			dir := t.TempDir()
@@ -143,10 +176,26 @@ func TestApproval(t *testing.T) {
 				t.Fatal("raw options in log")
 			}
 			lines := bytes.Split(bytes.TrimSpace(data), []byte("\n"))
-			var last event
-			must(t, json.Unmarshal(lines[len(lines)-1], &last))
-			if last.Result != tc.result || last.Exit == nil || *last.Exit != tc.exit || last.Reason != "test" {
-				t.Fatalf("bad event: %+v", last)
+			want := []string{"requested"}
+			if tc.ran {
+				want = append(want, "allowed")
+			}
+			want = append(want, tc.result)
+			if len(lines) != len(want) {
+				t.Fatalf("got %d events, want %v", len(lines), want)
+			}
+			for i, line := range lines {
+				var e event
+				must(t, json.Unmarshal(line, &e))
+				if e.Result != want[i] || e.Reason != "test" {
+					t.Fatalf("unexpected event %d: %+v", i, e)
+				}
+				if i < len(lines)-1 && e.Exit != nil {
+					t.Fatal("intermediate event has an exit code")
+				}
+				if i == len(lines)-1 && (e.Exit == nil || *e.Exit != tc.exit) {
+					t.Fatal("missing or incorrect final exit code")
+				}
 			}
 		})
 	}
@@ -164,6 +213,7 @@ func TestLocks(t *testing.T) {
 	must(t, err)
 	next.Close()
 }
+
 func TestLogFailureBlocksAccess(t *testing.T) {
 	dir := t.TempDir()
 	must(t, os.Symlink("/dev/null", filepath.Join(dir, logName)))
@@ -187,6 +237,7 @@ func TestLogPermissionsAndRotation(t *testing.T) {
 		}
 	}
 }
+
 func TestConfig(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)
@@ -250,6 +301,7 @@ func TestSessionLeader(t *testing.T) {
 		}
 	}
 }
+
 func TestTimeout(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()

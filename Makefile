@@ -1,6 +1,6 @@
 BINDIR ?= $(HOME)/.local/bin
 
-.PHONY: build test install uninstall
+.PHONY: build test smoke install uninstall
 
 build:
 	go build -trimpath -o op-reason .
@@ -8,6 +8,9 @@ build:
 test:
 	go vet ./...
 	go test -race ./...
+
+smoke:
+	./scripts/smoke.sh
 
 install: build
 	@set -eu; dir="$(BINDIR)"; mkdir -p "$$dir"; \

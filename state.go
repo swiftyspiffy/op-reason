@@ -24,9 +24,11 @@ type config struct {
 func (c config) approvalTimeout() time.Duration {
 	return time.Duration(c.ApprovalSeconds) * time.Second
 }
+
 func (c config) queueTimeout() time.Duration { return time.Duration(c.QueueSeconds) * time.Second }
+
 func loadConfig() (config, error) {
-	cfg := config{90, 120, 300}
+	cfg := config{ApprovalSeconds: 90, QueueSeconds: 120, CommandSeconds: 300}
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		return cfg, err
@@ -40,7 +42,10 @@ func loadConfig() (config, error) {
 	}
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
-	if dec.Decode(&cfg) != nil || dec.Decode(new(any)) != io.EOF || cfg.ApprovalSeconds < 1 || cfg.ApprovalSeconds > 3600 || cfg.QueueSeconds < 1 || cfg.QueueSeconds > 3600 || cfg.CommandSeconds < 1 || cfg.CommandSeconds > 86400 {
+	if dec.Decode(&cfg) != nil || dec.Decode(new(any)) != io.EOF ||
+		cfg.ApprovalSeconds < 1 || cfg.ApprovalSeconds > 3600 ||
+		cfg.QueueSeconds < 1 || cfg.QueueSeconds > 3600 ||
+		cfg.CommandSeconds < 1 || cfg.CommandSeconds > 86400 {
 		return cfg, errors.New("invalid op-reason config.json. Check timeout settings")
 	}
 	return cfg, nil
@@ -153,6 +158,7 @@ func record(dir string, r request, result string, code int) error {
 	}
 	return f.Sync()
 }
+
 func showLog(asJSON bool) error {
 	dir, err := stateDir()
 	if err != nil {

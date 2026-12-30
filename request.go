@@ -30,6 +30,7 @@ func plain(s string) bool {
 		return !unicode.IsPrint(r) || unicode.Is(unicode.Cf, r)
 	})
 }
+
 func safe(s string) string {
 	if !plain(s) || utf8.RuneCountInString(s) > 500 {
 		return "[hidden]"
@@ -115,7 +116,10 @@ func isVerb(s string) bool {
 	switch s {
 	case "account", "connect", "document", "environment", "events-api", "group", "item", "plugin", "provisioning", "service-account", "user", "vault",
 		"read", "inject", "run", "whoami", "signin", "signout", "update", "completion",
-		"get", "list", "ls", "create", "edit", "delete", "rm", "move", "share", "template", "grant", "revoke", "remove", "add", "enable", "disable", "recover", "suspend", "reactivate", "confirm", "report", "version", "rotate", "token", "server", "client", "shell", "inspect", "init", "clear", "configure", "deprovision", "provision", "bash", "zsh", "fish", "powershell":
+		"get", "list", "ls", "create", "edit", "delete", "rm", "move", "share", "template", "grant", "revoke", "remove", "add",
+		"enable", "disable", "recover", "suspend", "reactivate", "confirm", "report", "version", "rotate", "token",
+		"server", "client", "shell", "inspect", "init", "clear", "configure", "deprovision", "provision",
+		"bash", "zsh", "fish", "powershell":
 		return true
 	}
 	return false
@@ -145,7 +149,8 @@ argsLoop:
 		if strings.HasPrefix(a, "-") && a != "-" {
 			flag, v, attached := strings.Cut(a, "=")
 			switch flag {
-			case "--vault", "--fields", "--account", "--format", "--encoding", "--out-file", "-o", "--in-file", "-i", "--env-file", "--environment", "--template", "--category", "--file-mode", "--title", "--url", "--tags", "--group", "--user":
+			case "--vault", "--fields", "--account", "--format", "--encoding", "--out-file", "-o", "--in-file", "-i",
+				"--env-file", "--environment", "--template", "--category", "--file-mode", "--title", "--url", "--tags", "--group", "--user":
 				if !attached && i+1 < len(args) {
 					i++
 					v = args[i]
@@ -158,7 +163,8 @@ argsLoop:
 				default:
 					opts = append(opts, flag+" [hidden]")
 				}
-			case "--reveal", "--otp", "--no-masking", "--force", "-f", "--no-newline", "-n", "--dry-run", "--include-archive", "--share-link", "--generate-password", "--no-color", "--iso-timestamps", "--cache", "--archive", "--all":
+			case "--reveal", "--otp", "--no-masking", "--force", "-f", "--no-newline", "-n", "--dry-run",
+				"--include-archive", "--share-link", "--generate-password", "--no-color", "--iso-timestamps", "--cache", "--archive", "--all":
 				if attached && (v == "false" || v == "true") {
 					flag += "=" + v
 				}
