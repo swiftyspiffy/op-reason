@@ -21,6 +21,10 @@ make smoke
 
 The smoke test works in a temporary installation directory. It checks preview timeout, refusal without a reason, upgrade, removal, log retention and refusal to overwrite an unrelated executable.
 
+### Continuous integration
+
+The [CI workflow](.github/workflows/ci.yml) checks formatting, module files, tests and installation. GitHub runs it when the repository becomes public and on subsequent pushes to `main` and pull requests. In a private copy, use **Actions → CI → Run workflow** or run the checks locally.
+
 ## Where to make a change
 
 | Area | Start here |

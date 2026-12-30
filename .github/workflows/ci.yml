@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  public:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -11,6 +13,8 @@ permissions:
 jobs:
   linux:
     name: Linux · build and test
+    # Private checkouts can still run the same checks locally or by hand.
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'public' || github.event.repository.private == false
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
