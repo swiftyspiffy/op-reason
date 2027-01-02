@@ -30,6 +30,10 @@ op --reason "Read the deploy token to restart the staging API" \
 
 Overlapping requests share a [review queue](docs/usage.md#review-overlapping-requests). Check the ones you want and choose **Allow selected** to deny the rest. **Allow all** and **Deny all** apply to the current list. Approved commands run one at a time.
 
+<p align="center">
+  <img src="docs/assets/queue.png" width="600" alt="Queue preview with two of four requests selected. Allow selected will approve those two and deny the others, including a newly arrived request.">
+</p>
+
 The original idea comes from **[pollenjp/op-reason](https://github.com/pollenjp/op-reason)**. See that project for Windows and WSL. This independent Linux implementation uses Go, GTK 4 and a private pseudoterminal for each request.
 
 ## Try it
