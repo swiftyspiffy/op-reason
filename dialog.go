@@ -20,6 +20,39 @@ var errDenied = errors.New("request denied")
 
 // One dialog per invocation. No shell, markup, or user-supplied UI code.
 func ask(ctx context.Context, r request, cfg config, demo bool) error {
+	return showDialog(ctx, cfg, requestNotice(r.Agent, demo), func(activation *C.char) bool {
+		title := "1Password access"
+		if demo {
+			title += "   ·   Preview"
+		}
+		heading := C.CString(title)
+		caller := C.CString(fmt.Sprintf("%s  ·  PID %d", r.Agent, r.PID))
+		why := C.CString(r.Reason)
+		defer C.free(unsafe.Pointer(heading))
+		defer C.free(unsafe.Pointer(caller))
+		defer C.free(unsafe.Pointer(why))
+		if C.dialog_open(heading, caller, why, activation) == 0 {
+			return false
+		}
+		for i, row := range r.rows() {
+			label, text := C.CString(row.label), C.CString(row.value)
+			C.dialog_row(C.int(i), label, text)
+			C.free(unsafe.Pointer(label))
+			C.free(unsafe.Pointer(text))
+		}
+		return true
+	})
+}
+
+// The queue is a self-contained preview. No real requests reach this window.
+func previewQueue(ctx context.Context, cfg config) error {
+	notice := reviewNotice{"1Password access · Preview", "3 requests awaiting approval", "Review requests"}
+	return showDialog(ctx, cfg, notice, func(activation *C.char) bool {
+		return C.queue_demo_open(activation) != 0
+	})
+}
+
+func showDialog(ctx context.Context, cfg config, notice reviewNotice, open func(*C.char) bool) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -31,7 +64,7 @@ func ask(ctx context.Context, r request, cfg config, demo bool) error {
 		ctx, cancel = context.WithTimeout(ctx, cfg.approvalTimeout())
 		defer cancel()
 		deadline, _ = ctx.Deadline()
-		token, err := waitForReview(ctx, r.Agent, demo)
+		token, err := waitForReview(ctx, notice)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -43,26 +76,10 @@ func ask(ctx context.Context, r request, cfg config, demo bool) error {
 	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	title := "1Password access"
-	if demo {
-		title += "   ·   Preview"
-	}
-	heading := C.CString(title)
-	caller := C.CString(fmt.Sprintf("%s  ·  PID %d", r.Agent, r.PID))
-	why := C.CString(r.Reason)
-	defer C.free(unsafe.Pointer(heading))
-	defer C.free(unsafe.Pointer(caller))
-	defer C.free(unsafe.Pointer(why))
-	if C.dialog_open(heading, caller, why, activation) == 0 {
+	if !open(activation) {
 		return errors.New("no graphical approval window available. Request refused")
 	}
 	defer C.dialog_close()
-	for i, row := range r.rows() {
-		label, text := C.CString(row.label), C.CString(row.value)
-		C.dialog_row(C.int(i), label, text)
-		C.free(unsafe.Pointer(label))
-		C.free(unsafe.Pointer(text))
-	}
 	if deadline.IsZero() {
 		deadline = time.Now().Add(cfg.approvalTimeout())
 	}

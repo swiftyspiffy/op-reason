@@ -14,9 +14,21 @@ const (
 	notificationPath = "/org/freedesktop/Notifications"
 )
 
-// Only the caller label goes to the desktop. A click can open the review
-// window, but the notification has no way to grant or deny access.
-func waitForReview(ctx context.Context, agent string, demo bool) (string, error) {
+type reviewNotice struct {
+	title, body, action string
+}
+
+// Only the caller label goes to the desktop for a real request.
+func requestNotice(agent string, demo bool) reviewNotice {
+	title := "1Password access requested"
+	if demo {
+		title = "1Password access · Preview"
+	}
+	return reviewNotice{title, agent + " is waiting for your review.", "Review request"}
+}
+
+// A notification can open the review window but cannot grant or deny access.
+func waitForReview(ctx context.Context, notice reviewNotice) (string, error) {
 	bus, err := dbus.ConnectSessionBus()
 	if err != nil {
 		return "", errors.New("desktop notification service unavailable")
@@ -43,11 +55,7 @@ func waitForReview(ctx context.Context, agent string, demo bool) (string, error)
 		return "", errors.New("could not listen for notification actions")
 	}
 
-	title := "1Password access requested"
-	if demo {
-		title = "1Password access · Preview"
-	}
-	actions := []string{"default", "Review request", "review", "Review request"}
+	actions := []string{"default", notice.action, "review", notice.action}
 	// GNOME ignores the supplied timeout for banners. Critical urgency keeps
 	// the banner visible until we withdraw it or the user dismisses it.
 	hints := map[string]dbus.Variant{
@@ -57,7 +65,7 @@ func waitForReview(ctx context.Context, agent string, demo bool) (string, error)
 	deadline, _ := ctx.Deadline()
 	var id uint32
 	err = service.CallWithContext(ctx, notifications+".Notify", 0,
-		"op-reason", uint32(0), "dialog-password", title, agent+" is waiting for your review.",
+		"op-reason", uint32(0), "dialog-password", notice.title, notice.body,
 		actions, hints, int32(max(1, time.Until(deadline).Milliseconds()))).Store(&id)
 	if err != nil || id == 0 {
 		return "", errors.New("could not show the review notification")

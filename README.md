@@ -47,6 +47,8 @@ The default requires a desktop notification service that supports actions. The n
 
 To open the window immediately, try `./op-reason --demo dialog`. Set [`approval_mode`](docs/usage.md#settings) to `"dialog"` to keep that behavior.
 
+Try `./op-reason --demo queue` to [review several fictional requests](docs/usage.md#try-the-queue-preview) in one window. Real requests still require individual approval.
+
 ## Install
 
 For real requests, install [1Password CLI](https://www.1password.dev/cli/get-started) at `/usr/bin/op` and [enable desktop app integration](https://www.1password.dev/cli/app-integration). Use a graphical session with a working Polkit authentication agent.

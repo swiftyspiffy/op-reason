@@ -21,7 +21,7 @@ const usage = `op-reason — approve one 1Password CLI request at a time
   op --reason "Check which vaults are available" vault list >/dev/null
   op --reason "Check the staging token is readable" read op://Staging/Deployment/token >/dev/null
   op-reason --log [--json]
-  op-reason --demo [notification|dialog]
+  op-reason --demo [queue] [notification|dialog]
   op-reason --version
 
 By default, select Review request in the desktop notification to open
@@ -71,23 +71,31 @@ func cli(ctx context.Context, name string, args []string) (int, error) {
 		return 1, err
 	}
 	if args[0] == "--demo" {
-		if len(args) == 2 {
-			cfg.ApprovalMode = args[1]
+		options := args[1:]
+		queue := len(options) > 0 && options[0] == "queue"
+		if queue {
+			options = options[1:]
 		}
-		if len(args) > 2 || !cfg.validMode() {
-			return 2, errors.New("usage: op-reason --demo [notification|dialog]")
+		if len(options) == 1 {
+			cfg.ApprovalMode = options[0]
 		}
-		// Keep previews reproducible and independent of the real project and process tree.
-		r := request{
-			Agent:   "Codex",
-			PID:     4182,
-			Project: "example-api",
-			Branch:  "main",
-			Reason:  "Read the deploy token to restart the staging API",
-			Command: "op read",
-			Target:  "op://Staging/Deployment/token",
+		if len(options) > 1 || !cfg.validMode() {
+			return 2, errors.New("usage: op-reason --demo [queue] [notification|dialog]")
 		}
-		err := ask(ctx, r, cfg, true)
+		if queue {
+			err = previewQueue(ctx, cfg)
+		} else {
+			// Keep previews independent of the real project and process tree.
+			err = ask(ctx, request{
+				Agent:   "Codex",
+				PID:     4182,
+				Project: "example-api",
+				Branch:  "main",
+				Reason:  "Read the deploy token to restart the staging API",
+				Command: "op read",
+				Target:  "op://Staging/Deployment/token",
+			}, cfg, true)
+		}
 		switch {
 		case errors.Is(err, errDenied):
 			fmt.Println("Preview closed. No 1Password command was run.")

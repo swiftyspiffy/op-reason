@@ -55,11 +55,20 @@ The wrapper works with ordinary shell commands. No agent plugin is required. A p
 | --- | --- |
 | `op-reason --demo` | Preview the configured mode with fictional data. |
 | `op-reason --demo notification` or `op-reason --demo dialog` | Try one mode without changing settings, writing a request record or accessing 1Password. |
+| `op-reason --demo queue` | Preview three fictional requests in one window. Add `dialog` to skip the notification. |
 | `op-reason --help` | Show wrapper usage. |
 | `op-reason --version` | Print the wrapper version. |
 | `op --version` or `op item get --help` | Ask the packaged CLI for its version or help without a prompt. |
 | `op-reason-log` or `op-reason --log` | Show the last 20 requests with a final outcome. |
 | `op-reason --log --json` | Print all retained events as JSON Lines. |
+
+### Try the queue preview
+
+Run `./op-reason --demo queue` and select **Review requests**. Check the requests you want to allow. **Allow selected** approves those requests and denies every unchecked request in one step. **Allow all** and **Deny all** apply to the whole list regardless of the checkboxes.
+
+If you're still reviewing after six seconds, a fourth sample appears unchecked. **Allow all** briefly pauses as its count updates. The window closes as soon as you choose an action.
+
+The preview never runs the CLI or writes to the log. Real requests still require individual approval.
 
 ### Read the history
 

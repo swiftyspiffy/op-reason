@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"os"
 	"os/exec"
 	"slices"
 	"strings"
@@ -76,7 +77,7 @@ func TestNotification(t *testing.T) {
 
 			ctx, cancel := context.WithTimeout(t.Context(), timeout)
 			defer cancel()
-			token, err := waitForReview(ctx, "Codex", true)
+			token, err := waitForReview(ctx, requestNotice("Codex", true))
 			if waitForExpiry {
 				if !errors.Is(err, context.DeadlineExceeded) {
 					t.Fatalf("request should remain pending until expiry, got %v", err)
@@ -120,5 +121,46 @@ func TestNotificationUnavailable(t *testing.T) {
 				t.Fatalf("expected notification failure before opening a dialog or running op, got %d, %v", code, err)
 			}
 		})
+	}
+}
+
+func TestQueuePreview(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	state := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", state)
+	t.Setenv("DISPLAY", "")
+	t.Setenv("WAYLAND_DISPLAY", "")
+	bus := notificationBus(t)
+	const id = uint32(91)
+	closed := make(chan uint32, 1)
+	must(t, bus.ExportMethodTable(map[string]any{
+		"GetCapabilities": func() ([]string, *dbus.Error) { return []string{"actions"}, nil },
+		"Notify": func(_ string, _ uint32, _ string, title, body string, actions []string, hints map[string]dbus.Variant, _ int32) (uint32, *dbus.Error) {
+			if !strings.Contains(title, "Preview") || body != "3 requests awaiting approval" ||
+				!slices.Equal(actions, []string{"default", "Review requests", "review", "Review requests"}) ||
+				hints["urgency"].Value() != byte(2) {
+				t.Errorf("unexpected queue notification: %q, %q, %v", title, body, actions)
+			}
+			// Leave it unopened and let the test context expire.
+			return id, nil
+		},
+		"CloseNotification": func(got uint32) *dbus.Error { closed <- got; return nil },
+	}, notificationPath, notifications))
+	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+	defer cancel()
+	code, err := cli(ctx, "op-reason", []string{"--demo", "queue"})
+	if code != 0 || err != nil {
+		t.Fatalf("preview returned %d, %v", code, err)
+	}
+	select {
+	case got := <-closed:
+		if got != id {
+			t.Fatalf("closed notification %d", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("preview banner was not withdrawn")
+	}
+	if files, err := os.ReadDir(state); err != nil || len(files) != 0 {
+		t.Fatalf("preview touched request state: %v, %v", files, err)
 	}
 }

@@ -1,4 +1,4 @@
-#include <gtk/gtk.h>
+#include "dialog_ui.h"
 #include "dialog.h"
 
 static GtkWindow *window;
@@ -53,11 +53,14 @@ void dialog_row(int n, const char *name, const char *text) {
     gtk_grid_attach(GTK_GRID(details), value, 1, n, 1, 1);
 }
 
+void dialog_finish(gboolean approved) {
+    if (!unlock_at && !decision) decision = approved ? 1 : -1;
+}
 static void clicked(GtkButton *button, gpointer data) {
-    if (!unlock_at && !decision) decision = GPOINTER_TO_INT(data);
+    dialog_finish(GPOINTER_TO_INT(data) == 1);
 }
 static gboolean deny_close(GtkWindow *win, gpointer data) {
-    if (!unlock_at) decision = -1;
+    dialog_finish(FALSE);
     return TRUE;
 }
 static gboolean key_pressed(GtkEventControllerKey *keys, guint key, guint code,
@@ -66,8 +69,7 @@ static gboolean key_pressed(GtkEventControllerKey *keys, guint key, guint code,
     return deny_close(window, NULL);
 }
 
-int dialog_open(const char *title, const char *caller, const char *why, const char *activation) {
-    if (!gtk_init_check()) return 0;
+void dialog_style(const char *css) {
     GtkCssProvider *style = gtk_css_provider_new();
 #if GTK_CHECK_VERSION(4, 12, 0)
     gtk_css_provider_load_from_string(style, css);
@@ -77,12 +79,16 @@ int dialog_open(const char *title, const char *caller, const char *why, const ch
     gtk_style_context_add_provider_for_display(gdk_display_get_default(),
         GTK_STYLE_PROVIDER(style), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
     g_object_unref(style);
+}
 
+GtkWidget *dialog_base(const char *title, const char *caller, int width, GtkWidget **subtitle) {
+    if (!gtk_init_check()) return NULL;
+    dialog_style(css);
     decision = 0;
     last_second = -1;
     window = GTK_WINDOW(gtk_window_new());
     gtk_window_set_title(window, "op-reason — 1Password access");
-    gtk_window_set_default_size(window, 488, -1);
+    gtk_window_set_default_size(window, width, -1);
     gtk_window_set_resizable(window, FALSE);
     gtk_window_set_decorated(window, FALSE);
     gtk_widget_add_css_class(GTK_WIDGET(window), "request");
@@ -109,14 +115,33 @@ int dialog_open(const char *title, const char *caller, const char *why, const ch
     GtkWidget *identity = gtk_box_new(GTK_ORIENTATION_VERTICAL, 3);
     gtk_widget_set_hexpand(identity, TRUE);
     append(identity, label(title, "title"));
-    append(identity, label(caller, "muted"));
+    GtkWidget *sub = label(caller, "muted");
+    append(identity, sub);
+    if (subtitle) *subtitle = sub;
     append(header, identity);
     timer = GTK_LABEL(label("", "time"));
     gtk_label_set_wrap(timer, FALSE);
     gtk_label_set_width_chars(timer, 5);
     gtk_label_set_xalign(timer, 1.0);
     append(header, GTK_WIDGET(timer));
+    return box;
+}
 
+GtkWidget *dialog_controls(GtkWidget *box, GtkWidget *scroll, const char *activation) {
+    actions = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
+    append(box, actions);
+    if (activation) {
+        // An empty token still means the user opened the notification.
+        if (*activation) gtk_window_set_startup_id(window, activation);
+        gtk_widget_set_sensitive(actions, FALSE);
+        gtk_window_set_focus(window, scroll);
+    }
+    return actions;
+}
+
+int dialog_open(const char *title, const char *caller, const char *why, const char *activation) {
+    GtkWidget *box = dialog_base(title, caller, 488, NULL);
+    if (!box) return 0;
     GtkWidget *scroll = gtk_scrolled_window_new();
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
     gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(scroll), 340);
@@ -135,7 +160,7 @@ int dialog_open(const char *title, const char *caller, const char *why, const ch
         "1Password may ask you to confirm after you allow access.", "muted");
     gtk_label_set_max_width_chars(GTK_LABEL(note), 50);
     append(box, note);
-    actions = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
+    dialog_controls(box, scroll, activation);
     gtk_box_set_homogeneous(GTK_BOX(actions), TRUE);
     GtkWidget *deny = gtk_button_new_with_label("Deny");
     GtkWidget *allow = gtk_button_new_with_label("Allow once");
@@ -144,15 +169,7 @@ int dialog_open(const char *title, const char *caller, const char *why, const ch
     g_signal_connect(allow, "clicked", G_CALLBACK(clicked), GINT_TO_POINTER(1));
     append(actions, deny);
     append(actions, allow);
-    append(box, actions);
-    if (activation) {
-        // An empty token still means the user opened the notification.
-        if (*activation) gtk_window_set_startup_id(window, activation);
-        gtk_widget_set_sensitive(actions, FALSE);
-        gtk_window_set_focus(window, scroll);
-    } else {
-        gtk_window_set_focus(window, deny);
-    }
+    if (!activation) gtk_window_set_focus(window, deny);
     return 1;
 }
 
