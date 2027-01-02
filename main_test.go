@@ -230,7 +230,10 @@ func TestApproval(t *testing.T) {
 		t.Run(tc.result, func(t *testing.T) {
 			dir := t.TempDir()
 			called := 0
-			approve := func(context.Context, request, config, bool) error { return tc.approvalErr }
+			approve := func(_ context.Context, b *reviewBatch, _ config) error {
+				b.entries[0].allowed = true
+				return tc.approvalErr
+			}
 			run := func(ctx context.Context, args []string) (int, error) { called++; return tc.exit, tc.errorRun }
 			cfg := config{ApprovalSeconds: 5, QueueSeconds: 1, CommandSeconds: 5}
 			code, _ := handle(t.Context(), dir, cfg, request{Reason: "test", Options: "PRIVATE"}, nil, approve, run)

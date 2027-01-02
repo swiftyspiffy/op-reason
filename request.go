@@ -398,7 +398,7 @@ func summarize(r *request, args []string) error {
 	}
 	total := 0
 	for _, d := range r.Details {
-		total += utf8.RuneCountInString(d.value)
+		total += utf8.RuneCountInString(d.Value)
 	}
 	if total > 500 {
 		return errors.New("approval details exceed the 500-character limit")

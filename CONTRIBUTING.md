@@ -34,7 +34,8 @@ The [CI workflow](.github/workflows/ci.yml) checks formatting, module files, tes
 | Approval details and safety checks | [approval.go](approval.go) |
 | Desktop notification and review action | [notification.go](notification.go) |
 | Approval timer and native window | [dialog.go](dialog.go) and [dialog.c](dialog.c) |
-| Queue preview and GTK tests | [queue_demo.c](queue_demo.c) and [scripts/queue_demo_test.c](scripts/queue_demo_test.c) |
+| Shared review and caller isolation | [queue.go](queue.go) and [queue_test.go](queue_test.go) |
+| Queue widgets and GTK tests | [queue.c](queue.c) and [scripts/queue_test.c](scripts/queue_test.c) |
 | Terminal isolation, streams and cancellation | [run.go](run.go) |
 | Settings, locks and local history | [state.go](state.go) |
 | Regression tests | [main_test.go](main_test.go), [approval_test.go](approval_test.go), [notification_test.go](notification_test.go) and [scripts/smoke.sh](scripts/smoke.sh) |

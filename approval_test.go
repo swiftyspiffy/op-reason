@@ -15,8 +15,8 @@ import (
 func rowValue(r request, name string) string {
 	var values []string
 	for _, row := range r.rows() {
-		if row.label == name {
-			values = append(values, row.value)
+		if row.Label == name {
+			values = append(values, row.Value)
 		}
 	}
 	return strings.Join(values, " | ")
@@ -91,8 +91,8 @@ func TestApprovalDetails(t *testing.T) {
 				}
 			}
 			state := t.TempDir()
-			deny := func(context.Context, request, config, bool) error { return errDenied }
-			code, err := handle(t.Context(), state, config{QueueSeconds: 1}, r, tc.args, deny, nil)
+			deny := func(context.Context, *reviewBatch, config) error { return errDenied }
+			code, err := handle(t.Context(), state, config{QueueSeconds: 1, ApprovalSeconds: 5}, r, tc.args, deny, nil)
 			if code != 1 || !errors.Is(err, errDenied) {
 				t.Fatalf("expected denial, got %v", err)
 			}

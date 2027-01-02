@@ -11,7 +11,7 @@ import (
 // Details are shown only in the local window. Never include the original flag
 // values or a formatting error containing them in a log or refusal.
 type detail struct {
-	label, value string
+	Label, Value string
 }
 
 func (r request) rows() []detail {

@@ -14,9 +14,9 @@ import (
 )
 
 const opPath = "/usr/bin/op"
-const version = "0.2.1"
+const version = "0.3.0"
 
-const usage = `op-reason — approve one 1Password CLI request at a time
+const usage = `op-reason — review 1Password CLI requests before they run
 
   op --reason "Check which vaults are available" vault list >/dev/null
   op --reason "Check the staging token is readable" read op://Staging/Deployment/token >/dev/null
@@ -25,7 +25,8 @@ const usage = `op-reason — approve one 1Password CLI request at a time
   op-reason --version
 
 By default, select Review request in the desktop notification to open
-the approval window. Set approval_mode to "dialog" to open it immediately.
+the approval window. Overlapping requests share one review.
+Set approval_mode to "dialog" to open it immediately.
 
 Put --reason before the op command. Reasons and target names are logged.
 Never include secrets in the reason or arguments. Use pipes for secret values.
@@ -82,20 +83,7 @@ func cli(ctx context.Context, name string, args []string) (int, error) {
 		if len(options) > 1 || !cfg.validMode() {
 			return 2, errors.New("usage: op-reason --demo [queue] [notification|dialog]")
 		}
-		if queue {
-			err = previewQueue(ctx, cfg)
-		} else {
-			// Keep previews independent of the real project and process tree.
-			err = ask(ctx, request{
-				Agent:   "Codex",
-				PID:     4182,
-				Project: "example-api",
-				Branch:  "main",
-				Reason:  "Read the deploy token to restart the staging API",
-				Command: "op read",
-				Target:  "op://Staging/Deployment/token",
-			}, cfg, true)
-		}
+		err = preview(ctx, cfg, queue)
 		switch {
 		case errors.Is(err, errDenied):
 			fmt.Println("Preview closed. No 1Password command was run.")
@@ -126,7 +114,7 @@ func cli(ctx context.Context, name string, args []string) (int, error) {
 	return handle(ctx, dir, cfg, r, raw, ask, execute)
 }
 
-type prompt func(context.Context, request, config, bool) error
+type prompt func(context.Context, *reviewBatch, config) error
 type runner func(context.Context, []string) (int, error)
 
 func handle(ctx context.Context, dir string, cfg config, r request, args []string, approve prompt, run runner) (int, error) {
@@ -139,18 +127,10 @@ func handle(ctx context.Context, dir string, cfg config, r request, args []strin
 		}
 		return code, err
 	}
-	lock, err := takeLock(ctx, dir, cfg.queueTimeout())
-	if err != nil {
-		if ctx.Err() != nil {
-			return finish("interrupted", 130, ctx.Err())
-		}
-		return finish("queue-error", 75, err)
-	}
-	defer lock.Close()
-	if err = record(dir, r, "requested", -1); err != nil {
+	if err := record(dir, r, "requested", -1); err != nil {
 		return 1, err
 	}
-	err = approve(ctx, r, cfg, false)
+	err := reviewTogether(ctx, dir, cfg, r, approve)
 	switch {
 	case ctx.Err() != nil:
 		return finish("interrupted", 130, ctx.Err())
@@ -163,6 +143,17 @@ func handle(ctx context.Context, dir string, cfg config, r request, args []strin
 	}
 	if err = record(dir, r, "allowed", -1); err != nil {
 		return 1, err
+	}
+	lock, err := takeLock(ctx, dir, cfg.queueTimeout())
+	if err != nil {
+		if ctx.Err() != nil {
+			return finish("interrupted", 130, ctx.Err())
+		}
+		return finish("queue-error", 75, err)
+	}
+	defer lock.Close()
+	if ctx.Err() != nil {
+		return finish("interrupted", 130, ctx.Err())
 	}
 	ctxRun, cancel := context.WithTimeout(ctx, time.Duration(cfg.CommandSeconds)*time.Second)
 	defer cancel()

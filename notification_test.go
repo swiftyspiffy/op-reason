@@ -94,7 +94,7 @@ func TestNotification(t *testing.T) {
 
 			ctx, cancel := context.WithTimeout(t.Context(), timeout)
 			defer cancel()
-			token, err := waitForReview(ctx, requestNotice("Codex", true), tc.sound)
+			token, err := waitForReview(ctx, &reviewBatch{demo: true, entries: []*entry{{item: reviewItem{Agent: "Codex"}}}}, tc.sound)
 			if waitForExpiry {
 				if !errors.Is(err, context.DeadlineExceeded) {
 					t.Fatalf("request should remain pending until expiry, got %v", err)
@@ -179,5 +179,38 @@ func TestQueuePreview(t *testing.T) {
 	}
 	if files, err := os.ReadDir(state); err != nil || len(files) != 0 {
 		t.Fatalf("preview touched request state: %v, %v", files, err)
+	}
+}
+
+func TestNotificationUpdatesInPlace(t *testing.T) {
+	bus := notificationBus(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	b := &reviewBatch{entries: []*entry{{item: forReview(testRequest("one"))}}, changes: make(chan change, 1)}
+	const id = uint32(43)
+	must(t, bus.ExportMethodTable(map[string]any{
+		"GetCapabilities": func() ([]string, *dbus.Error) { return []string{"actions"}, nil },
+		"Notify": func(_ string, replaces uint32, _ string, title, body string, actions []string, hints map[string]dbus.Variant, _ int32) (uint32, *dbus.Error) {
+			if title != "1Password access requested" {
+				t.Error("unexpected title")
+			}
+			if replaces == 0 {
+				if body != "Example is waiting for your review." || hints["sound-name"].Value() != "message-new-instant" {
+					t.Error("expected one initial sound and caller label")
+				}
+				b.changes <- change{entry: &entry{item: forReview(testRequest("two"))}}
+			} else {
+				if replaces != id || body != "2 requests awaiting approval" || actions[1] != "Review requests" || hints["suppress-sound"].Value() != true || hints["sound-name"].Value() != nil {
+					t.Error("expected silent count update")
+				}
+				bus.Emit(notificationPath, notifications+".ActionInvoked", id, "review")
+			}
+			return id, nil
+		},
+	}, notificationPath, notifications))
+	_, err := waitForReview(ctx, b, true)
+	must(t, err)
+	if len(b.entries) != 2 {
+		t.Fatal("lost the new request")
 	}
 }

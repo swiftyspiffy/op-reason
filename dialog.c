@@ -83,22 +83,26 @@ void dialog_style(const char *css) {
 
 GtkWidget *dialog_base(const char *title, const char *caller, int width, GtkWidget **subtitle) {
     if (!gtk_init_check()) return NULL;
-    dialog_style(css);
-    decision = 0;
-    last_second = -1;
-    window = GTK_WINDOW(gtk_window_new());
-    gtk_window_set_title(window, "op-reason — 1Password access");
-    gtk_window_set_default_size(window, width, -1);
-    gtk_window_set_resizable(window, FALSE);
-    gtk_window_set_decorated(window, FALSE);
-    gtk_widget_add_css_class(GTK_WIDGET(window), "request");
     GtkIconTheme *theme = gtk_icon_theme_get_for_display(gdk_display_get_default());
     gboolean has_logo = gtk_icon_theme_has_icon(theme, "1password");
-    gtk_window_set_icon_name(window, has_logo ? "1password" : "dialog-password-symbolic");
-    g_signal_connect(window, "close-request", G_CALLBACK(deny_close), NULL);
-    GtkEventController *keys = gtk_event_controller_key_new();
-    g_signal_connect(keys, "key-pressed", G_CALLBACK(key_pressed), NULL);
-    gtk_widget_add_controller(GTK_WIDGET(window), keys);
+    if (!window) {
+        dialog_style(css);
+        window = GTK_WINDOW(gtk_window_new());
+        gtk_window_set_title(window, "op-reason — 1Password access");
+        gtk_window_set_resizable(window, FALSE);
+        gtk_window_set_decorated(window, FALSE);
+        gtk_widget_add_css_class(GTK_WIDGET(window), "request");
+        gtk_window_set_icon_name(window, has_logo ? "1password" : "dialog-password-symbolic");
+        g_signal_connect(window, "close-request", G_CALLBACK(deny_close), NULL);
+        GtkEventController *keys = gtk_event_controller_key_new();
+        g_signal_connect(keys, "key-pressed", G_CALLBACK(key_pressed), NULL);
+        gtk_widget_add_controller(GTK_WIDGET(window), keys);
+    }
+    // A second request can replace the contents of an open review. Keep
+    // the original window and do not request focus a second time.
+    decision = 0;
+    last_second = -1;
+    gtk_window_set_default_size(window, width, -1);
 
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 21);
     gtk_widget_add_css_class(box, "body");
@@ -134,6 +138,7 @@ GtkWidget *dialog_controls(GtkWidget *box, GtkWidget *scroll, const char *activa
         // An empty token still means the user opened the notification.
         if (*activation) gtk_window_set_startup_id(window, activation);
         gtk_widget_set_sensitive(actions, FALSE);
+        unlock_at = g_get_monotonic_time() + 500 * G_TIME_SPAN_MILLISECOND;
         gtk_window_set_focus(window, scroll);
     }
     return actions;
@@ -205,5 +210,6 @@ int dialog_poll(int seconds) {
 
 void dialog_close(void) {
     gtk_window_destroy(window);
+    window = NULL;
     gdk_display_flush(gdk_display_get_default());
 }

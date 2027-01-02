@@ -28,6 +28,8 @@ op --reason "Read the deploy token to restart the staging API" \
 
 **Deny** stops the command. **Allow once** starts the CLI in a fresh terminal session. 1Password handles authentication and may show its own prompt. You can review the outcome later with `op-reason-log`.
 
+Overlapping requests share a [review queue](docs/usage.md#review-overlapping-requests). Check the ones you want and choose **Allow selected** to deny the rest. **Allow all** and **Deny all** apply to the current list. Approved commands run one at a time.
+
 The original idea comes from **[pollenjp/op-reason](https://github.com/pollenjp/op-reason)**. See that project for Windows and WSL. This independent Linux implementation uses Go, GTK 4 and a private pseudoterminal for each request.
 
 ## Try it
@@ -47,7 +49,7 @@ The default requires a desktop notification service that supports actions. The n
 
 To open the window immediately, try `./op-reason --demo dialog`. Set [`approval_mode`](docs/usage.md#settings) to `"dialog"` to keep that behavior.
 
-Try `./op-reason --demo queue` to [review several fictional requests](docs/usage.md#try-the-queue-preview) in one window. Real requests still require individual approval.
+Try `./op-reason --demo queue` to [review several fictional requests](docs/usage.md#try-the-queue-preview) in one window.
 
 ## Install
 
@@ -71,10 +73,10 @@ op-reason-log
 
 To remove the wrapper, run `make uninstall` from the checkout and then `hash -r`. The packaged CLI, settings and local history stay in place.
 
-## What one approval covers
+## How approvals work
 
-- **One command.** Linux 1Password authorization [uses the terminal identity and start time](https://www.1password.dev/cli/app-integration-security). A new pseudoterminal separates successive calls without signing out your other terminals. A single command can still read multiple secrets.
-- **One local decision.** Caller detection recognizes Codex, Claude Code and T3 Code on a best-effort basis. A program with direct access to the original CLI can skip this wrapper.
+- **A fresh terminal for each command.** Linux 1Password authorization [uses the terminal identity and start time](https://www.1password.dev/cli/app-integration-security). A new pseudoterminal separates successive calls without signing out your other terminals. A single command can still read multiple secrets.
+- **A decision per request.** A queue decision covers only the requests listed at that moment. Caller detection recognizes Codex, Claude Code and T3 Code on a best-effort basis. A program with direct access to the original CLI can skip this wrapper.
 - **A local record.** Reasons and recognized target names are stored in plaintext. Keep secrets out of reasons and arguments. A successful `op read` returns the value to its caller.
 
 See the [usage guide](docs/usage.md) for agent instructions, timeouts, logs and troubleshooting, and the [security policy](SECURITY.md) for limitations and private reporting.

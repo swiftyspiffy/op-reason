@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"time"
 
@@ -18,17 +19,26 @@ type reviewNotice struct {
 	title, body, action string
 }
 
-// Only the caller label goes to the desktop for a real request.
-func requestNotice(agent string, demo bool) reviewNotice {
+// Send only the caller label or count to the desktop.
+func (b *reviewBatch) notice() reviewNotice {
 	title := "1Password access requested"
-	if demo {
+	if b.demo {
 		title = "1Password access · Preview"
 	}
-	return reviewNotice{title, agent + " is waiting for your review.", "Review request"}
+	pending := 0
+	for _, e := range b.entries {
+		if !e.withdrawn {
+			pending++
+		}
+	}
+	if pending > 1 {
+		return reviewNotice{title, fmt.Sprintf("%d requests awaiting approval", pending), "Review requests"}
+	}
+	return reviewNotice{title, b.entries[0].item.Agent + " is waiting for your review.", "Review request"}
 }
 
 // A notification can open the review window but cannot grant or deny access.
-func waitForReview(ctx context.Context, notice reviewNotice, sound bool) (string, error) {
+func waitForReview(ctx context.Context, b *reviewBatch, sound bool) (string, error) {
 	bus, err := dbus.ConnectSessionBus()
 	if err != nil {
 		return "", errors.New("desktop notification service unavailable")
@@ -55,25 +65,34 @@ func waitForReview(ctx context.Context, notice reviewNotice, sound bool) (string
 		return "", errors.New("could not listen for notification actions")
 	}
 
-	actions := []string{"default", notice.action, "review", notice.action}
-	// GNOME ignores the supplied timeout for banners. Critical urgency keeps
-	// the banner visible until we withdraw it or the user dismisses it.
-	hints := map[string]dbus.Variant{
-		"urgency":    dbus.MakeVariant(byte(2)),
-		"image-path": dbus.MakeVariant("1password"),
-	}
-	if sound {
-		hints["sound-name"] = dbus.MakeVariant("message-new-instant")
-	} else {
-		hints["suppress-sound"] = dbus.MakeVariant(true)
-	}
-	deadline, _ := ctx.Deadline()
 	var id uint32
-	err = service.CallWithContext(ctx, notifications+".Notify", 0,
-		"op-reason", uint32(0), "dialog-password", notice.title, notice.body,
-		actions, hints, int32(max(1, time.Until(deadline).Milliseconds()))).Store(&id)
-	if err != nil || id == 0 {
-		return "", errors.New("could not show the review notification")
+	notify := func() error {
+		notice := b.notice()
+		actions := []string{"default", notice.action, "review", notice.action}
+		// GNOME ignores the supplied timeout for banners. Critical urgency keeps
+		// the banner visible until we withdraw it or the user dismisses it.
+		hints := map[string]dbus.Variant{
+			"urgency":    dbus.MakeVariant(byte(2)),
+			"image-path": dbus.MakeVariant("1password"),
+		}
+		if sound && id == 0 {
+			hints["sound-name"] = dbus.MakeVariant("message-new-instant")
+		} else {
+			hints["suppress-sound"] = dbus.MakeVariant(true)
+		}
+		deadline, _ := ctx.Deadline()
+
+		err := service.CallWithContext(ctx, notifications+".Notify", 0,
+			"op-reason", id, "dialog-password", notice.title, notice.body,
+			actions, hints, int32(max(1, time.Until(deadline).Milliseconds()))).Store(&id)
+		if err != nil || id == 0 {
+			return errors.New("could not show the review notification")
+		}
+		return nil
+	}
+	b.drain()
+	if err := notify(); err != nil {
+		return "", err
 	}
 	defer func() {
 		if id != 0 {
@@ -86,6 +105,15 @@ func waitForReview(ctx context.Context, notice reviewNotice, sound bool) (string
 		select {
 		case <-ctx.Done():
 			return "", ctx.Err()
+		case c := <-b.changes:
+			before := b.notice()
+			b.apply(c)
+			b.drain()
+			if b.notice() != before {
+				if err := notify(); err != nil {
+					return "", err
+				}
+			}
 		case signal, ok := <-signals:
 			if !ok {
 				return "", errors.New("desktop notification connection lost")
@@ -104,6 +132,8 @@ func waitForReview(ctx context.Context, notice reviewNotice, sound bool) (string
 			case notifications + ".NotificationClosed":
 				// Dismissal retires the ID without making an approval decision.
 				id = 0
+				// Later callers need their own visible review.
+				b.stopJoining()
 				<-ctx.Done()
 				return "", ctx.Err()
 			}

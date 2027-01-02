@@ -36,7 +36,7 @@ check_preview() {
 }
 check_preview
 check_preview queue
-cc -o "$tmp/queue-test" scripts/queue_demo_test.c dialog.c $(pkg-config --cflags --libs gtk4)
+cc -o "$tmp/queue-test" scripts/queue_test.c dialog.c $(pkg-config --cflags --libs gtk4)
 GIO_USE_VFS=local GDK_BACKEND=x11 GSK_RENDERER=cairo GTK_A11Y=none G_DEBUG=fatal-criticals \
     timeout 15s xvfb-run -a dbus-run-session -- "$tmp/queue-test"
 test ! -e "$XDG_STATE_HOME/op-reason/log.jsonl"

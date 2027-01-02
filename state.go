@@ -136,7 +136,7 @@ func takeLock(ctx context.Context, dir string, wait time.Duration) (*os.File, er
 		}
 	}
 	f.Close()
-	return nil, errors.New("another request is still waiting for approval or running")
+	return nil, errors.New("another approved command is still running")
 }
 
 type event struct {
@@ -153,7 +153,7 @@ func record(dir string, r request, result string, code int) error {
 	if code >= 0 {
 		e.Exit = &code
 	}
-	// Refusals and queue timeouts can be recorded while another caller has the request lock.
+	// Overlapping callers record their own events independently of the execution lock.
 	lock, err := privateFile(filepath.Join(dir, "log.lock"), os.O_CREATE|os.O_RDWR)
 	if err != nil {
 		return err
