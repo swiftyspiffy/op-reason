@@ -10,6 +10,8 @@ Never send a vault export, real secret reference, token, account details, raw lo
 
 Use op-reason to review requests from a cooperative tool or person on your Linux desktop. It requires a reason and a local decision before launching an operational command. Missing approval, an unavailable display or failure to record the request prevents the CLI from starting. Basic help and version checks are exempt.
 
+By default, op-reason sends the caller label to the desktop notification service. The service can display it on the lock screen or retain it in notification history. The notification omits the reason, command, target and project. Its only action opens the review window.
+
 **Allow once** starts one CLI invocation. The wrapper creates a fresh controlling pseudoterminal and closes it after the command exits. This uses [1Password's Linux session model](https://www.1password.dev/cli/app-integration-security). The wrapper never collects your account password. Only approve a 1Password prompt you expected.
 
 ### Limits

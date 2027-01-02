@@ -13,13 +13,20 @@ test "$(readlink "$bin/op-reason-log")" = op-reason
 "$bin/op-reason" --version
 "$bin/op-reason-log" | grep -F 'No completed requests yet.'
 
-# Let the preview expire in its own virtual desktop. GTK must have initialized
-# and the preview must leave no request records.
+# Without a notification service, the default must stop before opening GTK.
+status=0
+DBUS_SESSION_BUS_ADDRESS="unix:path=$tmp/missing" DISPLAY= WAYLAND_DISPLAY= \
+    "$bin/op-reason" --demo >"$tmp/notification.log" 2>&1 || status=$?
+test "$status" = 1
+grep -Fq 'notification service unavailable' "$tmp/notification.log"
+
+# The dialog override works without a notification service. Let the preview
+# expire on its own virtual display and check that it left no request records.
 mkdir -p "$XDG_CONFIG_HOME/op-reason"
 echo '{"approval_timeout_seconds":1}' > "$XDG_CONFIG_HOME/op-reason/config.json"
 status=0
 GIO_USE_VFS=local GDK_BACKEND=x11 GSK_RENDERER=cairo GTK_A11Y=none G_DEBUG=fatal-criticals \
-    timeout 15s xvfb-run -a dbus-run-session -- "$bin/op-reason" --demo \
+    timeout 15s xvfb-run -a dbus-run-session -- "$bin/op-reason" --demo dialog \
     >"$tmp/preview.log" 2>&1 || status=$?
 if [ "$status" != 0 ] || ! grep -Fq 'Preview timed out. No 1Password command was run.' "$tmp/preview.log"; then
     cat "$tmp/preview.log" >&2

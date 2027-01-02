@@ -1,0 +1,124 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"os/exec"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/godbus/dbus/v5"
+)
+
+// A private bus keeps test messages off the user's desktop.
+func notificationBus(t *testing.T) *dbus.Conn {
+	t.Helper()
+	if _, err := exec.LookPath("dbus-daemon"); err != nil {
+		t.Skip("requires dbus-daemon")
+	}
+	daemon := exec.CommandContext(t.Context(), "dbus-daemon", "--session", "--nofork", "--print-address=1")
+	out, err := daemon.StdoutPipe()
+	must(t, err)
+	must(t, daemon.Start())
+	t.Cleanup(func() { daemon.Wait() })
+	address, err := bufio.NewReader(out).ReadString('\n')
+	must(t, err)
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", strings.TrimSpace(address))
+	bus, err := dbus.ConnectSessionBus()
+	must(t, err)
+	t.Cleanup(func() { bus.Close() })
+	_, err = bus.RequestName(notifications, dbus.NameFlagDoNotQueue)
+	must(t, err)
+	return bus
+}
+
+func TestNotification(t *testing.T) {
+	for _, action := range []string{"review", "default", "dismiss", "timeout"} {
+		t.Run(action, func(t *testing.T) {
+			bus := notificationBus(t)
+			const id = uint32(23)
+			timeout := 3 * time.Second
+			waitForExpiry := action == "dismiss" || action == "timeout"
+			if waitForExpiry {
+				timeout = 300 * time.Millisecond
+			}
+			closed := make(chan uint32, 1)
+			must(t, bus.ExportMethodTable(map[string]any{
+				"GetCapabilities": func() ([]string, *dbus.Error) { return []string{"actions"}, nil },
+				"Notify": func(app string, replaces uint32, icon, title, body string, actions []string, hints map[string]dbus.Variant, expiryMS int32) (uint32, *dbus.Error) {
+					if app != "op-reason" || icon != "dialog-password" || hints["image-path"].Value() != "1password" {
+						t.Error("expected the 1Password image with op-reason as the sender")
+					}
+					if !strings.Contains(title, "Preview") || !strings.Contains(body, "Codex") ||
+						!slices.Equal(actions, []string{"default", "Review request", "review", "Review request"}) {
+						t.Error("unexpected notification content or actions")
+					}
+					if hints["urgency"].Value() != byte(2) || expiryMS <= 0 || int64(expiryMS) > timeout.Milliseconds() {
+						t.Errorf("expected a persistent banner bounded by the approval timeout, got %v and %d ms", hints, expiryMS)
+					}
+					// Send signals before the Notify reply, as a fast desktop might.
+					bus.Emit(notificationPath, notifications+".ActionInvoked", id+1, "review")
+					bus.Emit(notificationPath, notifications+".ActionInvoked", id, "allow")
+					if action == "dismiss" {
+						bus.Emit(notificationPath, notifications+".NotificationClosed", id, uint32(2))
+						bus.Emit(notificationPath, notifications+".ActionInvoked", id, "review")
+					} else if action != "timeout" {
+						bus.Emit(notificationPath, notifications+".ActivationToken", id, "sample")
+						bus.Emit(notificationPath, notifications+".ActionInvoked", id, action)
+					}
+					return id, nil
+				},
+				"CloseNotification": func(got uint32) *dbus.Error { closed <- got; return nil },
+			}, notificationPath, notifications))
+
+			ctx, cancel := context.WithTimeout(t.Context(), timeout)
+			defer cancel()
+			token, err := waitForReview(ctx, "Codex", true)
+			if waitForExpiry {
+				if !errors.Is(err, context.DeadlineExceeded) {
+					t.Fatalf("request should remain pending until expiry, got %v", err)
+				}
+			} else if err != nil || token != "sample" {
+				t.Fatalf("review activation = %q, %v", token, err)
+			}
+			if action == "dismiss" {
+				return // The notification service already retired this ID.
+			}
+			select {
+			case got := <-closed:
+				if got != id {
+					t.Errorf("closed notification %d", got)
+				}
+			case <-time.After(time.Second):
+				t.Error("notification was not withdrawn")
+			}
+		})
+	}
+}
+
+func TestNotificationUnavailable(t *testing.T) {
+	for _, problem := range []string{"missing bus", "no actions"} {
+		t.Run(problem, func(t *testing.T) {
+			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+			cfg, err := loadConfig()
+			must(t, err)
+			if problem == "missing bus" {
+				t.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path="+t.TempDir()+"/missing")
+			} else {
+				bus := notificationBus(t)
+				must(t, bus.ExportMethodTable(map[string]any{
+					"GetCapabilities": func() ([]string, *dbus.Error) { return []string{"body"}, nil },
+				}, notificationPath, notifications))
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			defer cancel()
+			code, err := handle(ctx, t.TempDir(), cfg, request{}, nil, ask, nil)
+			if code != 1 || err == nil || !strings.Contains(err.Error(), "notification") {
+				t.Fatalf("expected notification failure before opening a dialog or running op, got %d, %v", code, err)
+			}
+		})
+	}
+}

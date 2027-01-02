@@ -15,10 +15,20 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+const (
+	modeDialog       = "dialog"
+	modeNotification = "notification"
+)
+
 type config struct {
-	ApprovalSeconds int `json:"approval_timeout_seconds"`
-	QueueSeconds    int `json:"queue_timeout_seconds"`
-	CommandSeconds  int `json:"command_timeout_seconds"`
+	ApprovalMode    string `json:"approval_mode"`
+	ApprovalSeconds int    `json:"approval_timeout_seconds"`
+	QueueSeconds    int    `json:"queue_timeout_seconds"`
+	CommandSeconds  int    `json:"command_timeout_seconds"`
+}
+
+func (c config) validMode() bool {
+	return c.ApprovalMode == modeDialog || c.ApprovalMode == modeNotification
 }
 
 func (c config) approvalTimeout() time.Duration {
@@ -28,7 +38,12 @@ func (c config) approvalTimeout() time.Duration {
 func (c config) queueTimeout() time.Duration { return time.Duration(c.QueueSeconds) * time.Second }
 
 func loadConfig() (config, error) {
-	cfg := config{ApprovalSeconds: 90, QueueSeconds: 120, CommandSeconds: 300}
+	cfg := config{
+		ApprovalMode:    modeNotification,
+		ApprovalSeconds: 90,
+		QueueSeconds:    120,
+		CommandSeconds:  300,
+	}
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		return cfg, err
@@ -42,11 +57,11 @@ func loadConfig() (config, error) {
 	}
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
-	if dec.Decode(&cfg) != nil || dec.Decode(new(any)) != io.EOF ||
+	if dec.Decode(&cfg) != nil || dec.Decode(new(any)) != io.EOF || !cfg.validMode() ||
 		cfg.ApprovalSeconds < 1 || cfg.ApprovalSeconds > 3600 ||
 		cfg.QueueSeconds < 1 || cfg.QueueSeconds > 3600 ||
 		cfg.CommandSeconds < 1 || cfg.CommandSeconds > 86400 {
-		return cfg, errors.New("invalid op-reason config.json. Check timeout settings")
+		return cfg, errors.New("invalid op-reason config.json. Check approval_mode and timeout settings")
 	}
 	return cfg, nil
 }

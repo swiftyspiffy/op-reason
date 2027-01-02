@@ -1,0 +1,99 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"time"
+
+	"github.com/godbus/dbus/v5"
+)
+
+const (
+	notifications    = "org.freedesktop.Notifications"
+	notificationPath = "/org/freedesktop/Notifications"
+)
+
+// Only the caller label goes to the desktop. A click can open the review
+// window, but the notification has no way to grant or deny access.
+func waitForReview(ctx context.Context, agent string, demo bool) (string, error) {
+	bus, err := dbus.ConnectSessionBus()
+	if err != nil {
+		return "", errors.New("desktop notification service unavailable")
+	}
+	defer bus.Close()
+
+	service := bus.Object(notifications, notificationPath)
+	var capabilities []string
+	if err := service.CallWithContext(ctx, notifications+".GetCapabilities", 0).Store(&capabilities); err != nil ||
+		!slices.Contains(capabilities, "actions") {
+		return "", errors.New("desktop notifications with actions are required for notification mode")
+	}
+
+	// Pin the service for this request. Notification IDs are local to a server.
+	var sender string
+	if err := bus.BusObject().CallWithContext(ctx, "org.freedesktop.DBus.GetNameOwner", 0, notifications).Store(&sender); err != nil {
+		return "", errors.New("desktop notification service unavailable")
+	}
+	service = bus.Object(sender, notificationPath)
+	signals := make(chan *dbus.Signal, 8)
+	bus.Signal(signals)
+	if err := bus.AddMatchSignalContext(ctx, dbus.WithMatchSender(sender),
+		dbus.WithMatchObjectPath(notificationPath), dbus.WithMatchInterface(notifications)); err != nil {
+		return "", errors.New("could not listen for notification actions")
+	}
+
+	title := "1Password access requested"
+	if demo {
+		title = "1Password access · Preview"
+	}
+	actions := []string{"default", "Review request", "review", "Review request"}
+	// GNOME ignores the supplied timeout for banners. Critical urgency keeps
+	// the banner visible until we withdraw it or the user dismisses it.
+	hints := map[string]dbus.Variant{
+		"urgency":    dbus.MakeVariant(byte(2)),
+		"image-path": dbus.MakeVariant("1password"),
+	}
+	deadline, _ := ctx.Deadline()
+	var id uint32
+	err = service.CallWithContext(ctx, notifications+".Notify", 0,
+		"op-reason", uint32(0), "dialog-password", title, agent+" is waiting for your review.",
+		actions, hints, int32(max(1, time.Until(deadline).Milliseconds()))).Store(&id)
+	if err != nil || id == 0 {
+		return "", errors.New("could not show the review notification")
+	}
+	defer func() {
+		if id != 0 {
+			service.Call(notifications+".CloseNotification", dbus.FlagNoReplyExpected, id)
+		}
+	}()
+
+	var token string
+	for {
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case signal, ok := <-signals:
+			if !ok {
+				return "", errors.New("desktop notification connection lost")
+			}
+			if signal.Sender != sender || signal.Path != notificationPath || len(signal.Body) != 2 || signal.Body[0] != id {
+				continue
+			}
+			value, _ := signal.Body[1].(string)
+			switch signal.Name {
+			case notifications + ".ActivationToken":
+				token = value
+			case notifications + ".ActionInvoked":
+				if value == "default" || value == "review" {
+					return token, nil
+				}
+			case notifications + ".NotificationClosed":
+				// Dismissal retires the ID without making an approval decision.
+				id = 0
+				<-ctx.Done()
+				return "", ctx.Err()
+			}
+		}
+	}
+}

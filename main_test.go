@@ -230,9 +230,10 @@ func TestApproval(t *testing.T) {
 		t.Run(tc.result, func(t *testing.T) {
 			dir := t.TempDir()
 			called := 0
-			approve := func(context.Context, request, time.Duration, bool) error { return tc.approvalErr }
+			approve := func(context.Context, request, config, bool) error { return tc.approvalErr }
 			run := func(ctx context.Context, args []string) (int, error) { called++; return tc.exit, tc.errorRun }
-			code, _ := handle(t.Context(), dir, config{5, 1, 5}, request{Reason: "test", Options: "PRIVATE"}, nil, approve, run)
+			cfg := config{ApprovalSeconds: 5, QueueSeconds: 1, CommandSeconds: 5}
+			code, _ := handle(t.Context(), dir, cfg, request{Reason: "test", Options: "PRIVATE"}, nil, approve, run)
 			if code != tc.exit || (called == 1) != tc.ran {
 				t.Fatalf("code %d calls %d", code, called)
 			}
@@ -283,7 +284,7 @@ func TestLocks(t *testing.T) {
 func TestLogFailureBlocksAccess(t *testing.T) {
 	dir := t.TempDir()
 	must(t, os.Symlink("/dev/null", filepath.Join(dir, logName)))
-	code, err := handle(t.Context(), dir, config{3, 1, 3}, request{}, nil, nil, nil)
+	code, err := handle(t.Context(), dir, config{QueueSeconds: 1}, request{}, nil, nil, nil)
 	if err == nil || code == 0 {
 		t.Fatal("logging failure ignored")
 	}
@@ -328,13 +329,31 @@ func TestConfig(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	path := filepath.Join(dir, "op-reason", "config.json")
-	write(t, path, `{"approval_timeout_seconds":7}`)
 	cfg, err := loadConfig()
 	must(t, err)
-	if cfg.ApprovalSeconds != 7 || cfg.QueueSeconds == 0 {
+	if cfg.ApprovalMode != modeNotification || cfg.ApprovalSeconds != 90 {
 		t.Fatal(cfg)
 	}
-	for _, bad := range []string{`{"approval_timeout_seconds":0}`, `{"typo":1}`, `{}{}`, `{"queue_timeout_seconds":-1}`} {
+	// Existing timeout-only configurations inherit the new approval mode.
+	write(t, path, `{"approval_timeout_seconds":7}`)
+	cfg, err = loadConfig()
+	must(t, err)
+	if cfg.ApprovalSeconds != 7 || cfg.QueueSeconds == 0 || cfg.ApprovalMode != modeNotification {
+		t.Fatal(cfg)
+	}
+	for _, mode := range []string{"notification", "dialog"} {
+		write(t, path, fmt.Sprintf(`{"approval_mode":%q}`, mode))
+		cfg, err := loadConfig()
+		must(t, err)
+		if cfg.ApprovalMode != mode || cfg.ApprovalSeconds != 90 {
+			t.Fatal(cfg)
+		}
+	}
+	for _, bad := range []string{
+		`{"approval_mode":"silent"}`, `{"approval_mode":""}`,
+		`{"approval_timeout_seconds":0}`, `{"queue_timeout_seconds":-1}`,
+		`{"typo":1}`, `{}{}`,
+	} {
 		write(t, path, bad)
 		if _, err := loadConfig(); err == nil {
 			t.Errorf("invalid config %s", bad)

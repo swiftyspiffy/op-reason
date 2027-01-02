@@ -3,7 +3,8 @@
 
 static GtkWindow *window;
 static GtkLabel *timer;
-static GtkWidget *details;
+static GtkWidget *details, *actions;
+static gint64 unlock_at;
 static int decision, last_second;
 
 static const char css[] =
@@ -23,6 +24,7 @@ static const char css[] =
     "button:hover {background: #404a5a;}"
     "button.allow {background: #3474dc;}"
     "button.allow:hover {background: #4181f0;}"
+    "button:disabled {opacity: 0.55;}"
     "button:focus-visible {outline: 2px solid #a9cbff; outline-offset: 2px;}";
 
 static void append(GtkWidget *box, GtkWidget *child) {
@@ -52,20 +54,19 @@ void dialog_row(int n, const char *name, const char *text) {
 }
 
 static void clicked(GtkButton *button, gpointer data) {
-    if (!decision) decision = GPOINTER_TO_INT(data);
+    if (!unlock_at && !decision) decision = GPOINTER_TO_INT(data);
 }
 static gboolean deny_close(GtkWindow *win, gpointer data) {
-    decision = -1;
+    if (!unlock_at) decision = -1;
     return TRUE;
 }
 static gboolean key_pressed(GtkEventControllerKey *keys, guint key, guint code,
                             GdkModifierType mods, gpointer data) {
     if (key != GDK_KEY_Escape) return FALSE;
-    decision = -1;
-    return TRUE;
+    return deny_close(window, NULL);
 }
 
-int dialog_open(const char *title, const char *caller, const char *why) {
+int dialog_open(const char *title, const char *caller, const char *why, const char *activation) {
     if (!gtk_init_check()) return 0;
     GtkCssProvider *style = gtk_css_provider_new();
 #if GTK_CHECK_VERSION(4, 12, 0)
@@ -85,7 +86,9 @@ int dialog_open(const char *title, const char *caller, const char *why) {
     gtk_window_set_resizable(window, FALSE);
     gtk_window_set_decorated(window, FALSE);
     gtk_widget_add_css_class(GTK_WIDGET(window), "request");
-    gtk_window_set_icon_name(window, "dialog-password-symbolic");
+    GtkIconTheme *theme = gtk_icon_theme_get_for_display(gdk_display_get_default());
+    gboolean has_logo = gtk_icon_theme_has_icon(theme, "1password");
+    gtk_window_set_icon_name(window, has_logo ? "1password" : "dialog-password-symbolic");
     g_signal_connect(window, "close-request", G_CALLBACK(deny_close), NULL);
     GtkEventController *keys = gtk_event_controller_key_new();
     g_signal_connect(keys, "key-pressed", G_CALLBACK(key_pressed), NULL);
@@ -98,9 +101,9 @@ int dialog_open(const char *title, const char *caller, const char *why) {
     GtkWidget *header = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 13);
     gtk_window_handle_set_child(GTK_WINDOW_HANDLE(handle), header);
     append(box, handle);
-    GtkWidget *icon = gtk_image_new_from_icon_name("changes-prevent-symbolic");
-    gtk_image_set_pixel_size(GTK_IMAGE(icon), 23);
-    gtk_widget_add_css_class(icon, "lock");
+    GtkWidget *icon = gtk_image_new_from_icon_name(has_logo ? "1password" : "changes-prevent-symbolic");
+    gtk_image_set_pixel_size(GTK_IMAGE(icon), has_logo ? 48 : 23);
+    if (!has_logo) gtk_widget_add_css_class(icon, "lock");
     gtk_widget_set_valign(icon, GTK_ALIGN_CENTER);
     append(header, icon);
     GtkWidget *identity = gtk_box_new(GTK_ORIENTATION_VERTICAL, 3);
@@ -132,7 +135,7 @@ int dialog_open(const char *title, const char *caller, const char *why) {
         "1Password may ask you to confirm after you allow access.", "muted");
     gtk_label_set_max_width_chars(GTK_LABEL(note), 50);
     append(box, note);
-    GtkWidget *actions = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
+    actions = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
     gtk_box_set_homogeneous(GTK_BOX(actions), TRUE);
     GtkWidget *deny = gtk_button_new_with_label("Deny");
     GtkWidget *allow = gtk_button_new_with_label("Allow once");
@@ -142,12 +145,21 @@ int dialog_open(const char *title, const char *caller, const char *why) {
     append(actions, deny);
     append(actions, allow);
     append(box, actions);
-    gtk_window_set_focus(window, deny);
+    if (activation) {
+        // An empty token still means the user opened the notification.
+        if (*activation) gtk_window_set_startup_id(window, activation);
+        gtk_widget_set_sensitive(actions, FALSE);
+        gtk_window_set_focus(window, scroll);
+    } else {
+        gtk_window_set_focus(window, deny);
+    }
     return 1;
 }
 
 void dialog_present(void) {
     gtk_window_present(window);
+    unlock_at = gtk_widget_get_sensitive(actions) ? 0 :
+        g_get_monotonic_time() + 500 * G_TIME_SPAN_MILLISECOND;
 }
 
 int dialog_poll(int seconds) {
@@ -160,6 +172,10 @@ int dialog_poll(int seconds) {
     }
     for (int i = 0; i < 32 && !decision; ++i)
         if (!g_main_context_iteration(NULL, FALSE)) break;
+    if (unlock_at && g_get_monotonic_time() >= unlock_at) {
+        unlock_at = 0;
+        gtk_widget_set_sensitive(actions, TRUE);
+    }
     return decision;
 }
 

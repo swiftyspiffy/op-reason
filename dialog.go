@@ -19,9 +19,27 @@ import (
 var errDenied = errors.New("request denied")
 
 // One dialog per invocation. No shell, markup, or user-supplied UI code.
-func ask(ctx context.Context, r request, timeout time.Duration, demo bool) error {
+func ask(ctx context.Context, r request, cfg config, demo bool) error {
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	var activation *C.char
+	var deadline time.Time
+	if cfg.ApprovalMode == modeNotification {
+		// Waiting for Review and deciding in GTK share the same time budget.
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, cfg.approvalTimeout())
+		defer cancel()
+		deadline, _ = ctx.Deadline()
+		token, err := waitForReview(ctx, r.Agent, demo)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err != nil {
+			return fmt.Errorf("%w. Set approval_mode to \"dialog\" in config.json to open the window directly", err)
+		}
+		activation = C.CString(token)
+		defer C.free(unsafe.Pointer(activation))
 	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
@@ -35,7 +53,7 @@ func ask(ctx context.Context, r request, timeout time.Duration, demo bool) error
 	defer C.free(unsafe.Pointer(heading))
 	defer C.free(unsafe.Pointer(caller))
 	defer C.free(unsafe.Pointer(why))
-	if C.dialog_open(heading, caller, why) == 0 {
+	if C.dialog_open(heading, caller, why, activation) == 0 {
 		return errors.New("no graphical approval window available. Request refused")
 	}
 	defer C.dialog_close()
@@ -45,8 +63,13 @@ func ask(ctx context.Context, r request, timeout time.Duration, demo bool) error
 		C.free(unsafe.Pointer(label))
 		C.free(unsafe.Pointer(text))
 	}
+	if deadline.IsZero() {
+		deadline = time.Now().Add(cfg.approvalTimeout())
+	}
+	if time.Now().After(deadline) {
+		return context.DeadlineExceeded
+	}
 	C.dialog_present()
-	deadline := time.Now().Add(timeout)
 	tick := time.NewTicker(20 * time.Millisecond)
 	defer tick.Stop()
 	for {

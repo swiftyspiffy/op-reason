@@ -10,7 +10,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 )
 
 func rowValue(r request, name string) string {
@@ -92,8 +91,8 @@ func TestApprovalDetails(t *testing.T) {
 				}
 			}
 			state := t.TempDir()
-			deny := func(context.Context, request, time.Duration, bool) error { return errDenied }
-			code, err := handle(t.Context(), state, config{1, 1, 1}, r, tc.args, deny, nil)
+			deny := func(context.Context, request, config, bool) error { return errDenied }
+			code, err := handle(t.Context(), state, config{QueueSeconds: 1}, r, tc.args, deny, nil)
 			if code != 1 || !errors.Is(err, errDenied) {
 				t.Fatalf("expected denial, got %v", err)
 			}

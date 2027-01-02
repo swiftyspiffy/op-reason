@@ -10,7 +10,7 @@ Put `--reason` before the command. Describe what you need and why in one line of
 op --reason "Check access before deploying to staging" vault list >/dev/null
 ```
 
-The window shows a summary. Check the command, project and target before approving. **Deny**, Escape, closing the window or letting the timer expire stops the request. **Allow once** starts the command. Confirm any separate authentication prompt in 1Password.
+Select **Review request** in the desktop notification to open the approval window. Check the command, project and target before approving. **Deny**, Escape, closing the window or letting the timer expire stops the request. **Allow once** starts the command. Confirm any separate authentication prompt in 1Password.
 
 ### Review who gets access
 
@@ -53,7 +53,8 @@ The wrapper works with ordinary shell commands. No agent plugin is required. A p
 
 | Command | Behavior |
 | --- | --- |
-| `op-reason --demo` | Open the sample window without accessing 1Password. |
+| `op-reason --demo` | Preview the configured mode with fictional data. |
+| `op-reason --demo notification` or `op-reason --demo dialog` | Try one mode without changing settings, writing a request record or accessing 1Password. |
 | `op-reason --help` | Show wrapper usage. |
 | `op-reason --version` | Print the wrapper version. |
 | `op --version` or `op item get --help` | Ask the packaged CLI for its version or help without a prompt. |
@@ -83,15 +84,30 @@ History lives in `${XDG_STATE_HOME:-~/.local/state}/op-reason/log.jsonl`. The ne
 
 ## Settings
 
-The optional file `${XDG_CONFIG_HOME:-~/.config}/op-reason/config.json` accepts these timeout settings. Omitted fields keep their defaults.
+The optional file `${XDG_CONFIG_HOME:-~/.config}/op-reason/config.json` accepts the following settings. Omitted fields keep these defaults.
 
 ```json
 {
+  "approval_mode": "notification",
   "approval_timeout_seconds": 90,
   "queue_timeout_seconds": 120,
   "command_timeout_seconds": 300
 }
 ```
+
+### Approval modes
+
+**Notification** is the default, including when upgrading with an existing timeout-only configuration. The banner identifies op-reason as the sender and shows the caller label. The reason, target and project stay in the review window. On GNOME, the banner uses critical urgency to stay visible and can appear over fullscreen apps and during Do Not Disturb. Other desktops may handle banner duration differently.
+
+Click the banner or **Review request** to open the window. Neither button starts focused. For the first half second, the window ignores clicks on the buttons, Escape and close requests. After that, you can click a button, use Tab to select one or press Escape to deny.
+
+**Dialog** opens the window immediately with **Deny** focused. To use the original behavior, set `"approval_mode": "dialog"`. This mode works without a desktop notification service.
+
+The banner and review window use the 1Password icon from your desktop theme. If the icon is unavailable, the window shows a padlock.
+
+### Timeouts
+
+In notification mode, the approval timer starts when op-reason requests the banner. Opening the window uses the remaining time. Dismissing the banner leaves the request pending until timeout and never grants or denies access.
 
 The approval and queue timers each accept 1–3,600 seconds. The command timer accepts 1–86,400 seconds and includes 1Password authentication. For `op run`, it also includes the lifetime of the child command.
 
@@ -100,8 +116,9 @@ The approval and queue timers each accept 1–3,600 seconds. The command timer a
 | Symptom | Check |
 | --- | --- |
 | No wrapper appears | Run `command -v op`. Put `$HOME/.local/bin` before `/usr/bin` in PATH and refresh the shell with `hash -r` or open a new terminal. |
+| No review notification | Check the notification center. If the notification service is missing or does not support actions, the request stops. Use [dialog mode](#approval-modes) on those desktops. |
 | Missing reason | Put `--reason` first, before any CLI flags or subcommands. |
-| No graphical window | Try `op-reason --demo` from your local graphical session. Headless CI and unattended jobs cannot answer the prompt. |
+| No graphical window | Try `op-reason --demo dialog` from your local graphical session. Headless CI and unattended jobs cannot answer the prompt. |
 | Desktop authentication required | Check desktop integration. A session token, service account or Connect environment is incompatible with this wrapper. |
 | Private state error | The state directory must be owned privately with mode `0700` and regular log and lock files with mode `0600`. Check ownership before changing any permissions. |
 | Busy queue | Finish or deny the pending request. Check for nested calls or long-running commands. |

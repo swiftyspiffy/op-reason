@@ -13,7 +13,9 @@
   <a href="CONTRIBUTING.md">Contribute</a>
 </p>
 
-When a coding agent asks for a secret, what is it trying to do? With **op-reason**, the caller gives a reason alongside the usual `op` command. You see the reason, project, caller and requested item together. Here, an example deployment script accepts a token on standard input.
+With **op-reason**, a coding agent must explain why it needs access before running a 1Password CLI command. A desktop notification lets you keep typing in your current app. Select **Review request** to see the reason, project, caller and requested item together.
+
+In this example, a deployment script accepts a token on standard input.
 
 ```sh
 op --reason "Read the deploy token to restart the staging API" \
@@ -30,7 +32,7 @@ The original idea comes from **[pollenjp/op-reason](https://github.com/pollenjp/
 
 ## Try it
 
-You can preview the window without a 1Password account, a vault request or a change to your shell.
+You can preview the approval flow with sample data. The demo never runs the CLI or writes a request log.
 
 You'll need a Linux desktop, [Go 1.25 or later](https://go.dev/doc/install), a C compiler, Make, pkg-config and GTK 4 development headers. On Debian or Ubuntu, install the build dependencies with `sudo apt install build-essential pkg-config libgtk-4-dev git`.
 
@@ -41,7 +43,9 @@ make build
 ./op-reason --demo
 ```
 
-The preview uses sample data. Both buttons exit without running the CLI or writing a log.
+The default requires a desktop notification service that supports actions. The notification and review window share a 90-second timer. On GNOME the banner can appear over fullscreen apps and during Do Not Disturb.
+
+To open the window immediately, try `./op-reason --demo dialog`. Set [`approval_mode`](docs/usage.md#settings) to `"dialog"` to keep that behavior.
 
 ## Install
 

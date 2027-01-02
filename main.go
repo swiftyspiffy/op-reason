@@ -14,15 +14,18 @@ import (
 )
 
 const opPath = "/usr/bin/op"
-const version = "0.1.2"
+const version = "0.2.0"
 
 const usage = `op-reason — approve one 1Password CLI request at a time
 
   op --reason "Check which vaults are available" vault list >/dev/null
   op --reason "Check the staging token is readable" read op://Staging/Deployment/token >/dev/null
   op-reason --log [--json]
-  op-reason --demo
+  op-reason --demo [notification|dialog]
   op-reason --version
+
+By default, select Review request in the desktop notification to open
+the approval window. Set approval_mode to "dialog" to open it immediately.
 
 Put --reason before the op command. Reasons and target names are logged.
 Never include secrets in the reason or arguments. Use pipes for secret values.
@@ -67,7 +70,13 @@ func cli(ctx context.Context, name string, args []string) (int, error) {
 	if err != nil {
 		return 1, err
 	}
-	if len(args) == 1 && args[0] == "--demo" {
+	if args[0] == "--demo" {
+		if len(args) == 2 {
+			cfg.ApprovalMode = args[1]
+		}
+		if len(args) > 2 || !cfg.validMode() {
+			return 2, errors.New("usage: op-reason --demo [notification|dialog]")
+		}
 		// Keep previews reproducible and independent of the real project and process tree.
 		r := request{
 			Agent:   "Codex",
@@ -78,7 +87,7 @@ func cli(ctx context.Context, name string, args []string) (int, error) {
 			Command: "op read",
 			Target:  "op://Staging/Deployment/token",
 		}
-		err := ask(ctx, r, cfg.approvalTimeout(), true)
+		err := ask(ctx, r, cfg, true)
 		switch {
 		case errors.Is(err, errDenied):
 			fmt.Println("Preview closed. No 1Password command was run.")
@@ -109,7 +118,7 @@ func cli(ctx context.Context, name string, args []string) (int, error) {
 	return handle(ctx, dir, cfg, r, raw, ask, execute)
 }
 
-type prompt func(context.Context, request, time.Duration, bool) error
+type prompt func(context.Context, request, config, bool) error
 type runner func(context.Context, []string) (int, error)
 
 func handle(ctx context.Context, dir string, cfg config, r request, args []string, approve prompt, run runner) (int, error) {
@@ -133,7 +142,7 @@ func handle(ctx context.Context, dir string, cfg config, r request, args []strin
 	if err = record(dir, r, "requested", -1); err != nil {
 		return 1, err
 	}
-	err = approve(ctx, r, cfg.approvalTimeout(), false)
+	err = approve(ctx, r, cfg, false)
 	switch {
 	case ctx.Err() != nil:
 		return finish("interrupted", 130, ctx.Err())
