@@ -37,9 +37,19 @@ func notificationBus(t *testing.T) *dbus.Conn {
 }
 
 func TestNotification(t *testing.T) {
-	for _, action := range []string{"review", "default", "dismiss", "timeout"} {
-		t.Run(action, func(t *testing.T) {
+	for _, tc := range []struct {
+		name, action string
+		sound        bool
+	}{
+		{"review", "review", true},
+		{"default", "default", true},
+		{"silent", "review", false},
+		{"dismiss", "dismiss", true},
+		{"timeout", "timeout", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			bus := notificationBus(t)
+			action := tc.action
 			const id = uint32(23)
 			timeout := 3 * time.Second
 			waitForExpiry := action == "dismiss" || action == "timeout"
@@ -60,6 +70,13 @@ func TestNotification(t *testing.T) {
 					if hints["urgency"].Value() != byte(2) || expiryMS <= 0 || int64(expiryMS) > timeout.Milliseconds() {
 						t.Errorf("expected a persistent banner bounded by the approval timeout, got %v and %d ms", hints, expiryMS)
 					}
+					sound, mute := hints["sound-name"].Value(), hints["suppress-sound"].Value()
+					if tc.sound && (sound != "message-new-instant" || mute != nil) {
+						t.Error("expected the desktop message sound")
+					}
+					if !tc.sound && (mute != true || sound != nil) {
+						t.Error("expected a silent notification")
+					}
 					// Send signals before the Notify reply, as a fast desktop might.
 					bus.Emit(notificationPath, notifications+".ActionInvoked", id+1, "review")
 					bus.Emit(notificationPath, notifications+".ActionInvoked", id, "allow")
@@ -77,7 +94,7 @@ func TestNotification(t *testing.T) {
 
 			ctx, cancel := context.WithTimeout(t.Context(), timeout)
 			defer cancel()
-			token, err := waitForReview(ctx, requestNotice("Codex", true))
+			token, err := waitForReview(ctx, requestNotice("Codex", true), tc.sound)
 			if waitForExpiry {
 				if !errors.Is(err, context.DeadlineExceeded) {
 					t.Fatalf("request should remain pending until expiry, got %v", err)
@@ -138,7 +155,7 @@ func TestQueuePreview(t *testing.T) {
 		"Notify": func(_ string, _ uint32, _ string, title, body string, actions []string, hints map[string]dbus.Variant, _ int32) (uint32, *dbus.Error) {
 			if !strings.Contains(title, "Preview") || body != "3 requests awaiting approval" ||
 				!slices.Equal(actions, []string{"default", "Review requests", "review", "Review requests"}) ||
-				hints["urgency"].Value() != byte(2) {
+				hints["urgency"].Value() != byte(2) || hints["sound-name"].Value() != "message-new-instant" {
 				t.Errorf("unexpected queue notification: %q, %q, %v", title, body, actions)
 			}
 			// Leave it unopened and let the test context expire.

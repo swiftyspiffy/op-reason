@@ -331,26 +331,27 @@ func TestConfig(t *testing.T) {
 	path := filepath.Join(dir, "op-reason", "config.json")
 	cfg, err := loadConfig()
 	must(t, err)
-	if cfg.ApprovalMode != modeNotification || cfg.ApprovalSeconds != 90 {
+	if cfg.ApprovalMode != modeNotification || !cfg.ApprovalSound || cfg.ApprovalSeconds != 90 {
 		t.Fatal(cfg)
 	}
 	// Existing timeout-only configurations inherit the new approval mode.
 	write(t, path, `{"approval_timeout_seconds":7}`)
 	cfg, err = loadConfig()
 	must(t, err)
-	if cfg.ApprovalSeconds != 7 || cfg.QueueSeconds == 0 || cfg.ApprovalMode != modeNotification {
+	if cfg.ApprovalSeconds != 7 || cfg.QueueSeconds == 0 || cfg.ApprovalMode != modeNotification || !cfg.ApprovalSound {
 		t.Fatal(cfg)
 	}
 	for _, mode := range []string{"notification", "dialog"} {
-		write(t, path, fmt.Sprintf(`{"approval_mode":%q}`, mode))
+		write(t, path, fmt.Sprintf(`{"approval_mode":%q,"approval_sound":false}`, mode))
 		cfg, err := loadConfig()
 		must(t, err)
-		if cfg.ApprovalMode != mode || cfg.ApprovalSeconds != 90 {
+		if cfg.ApprovalMode != mode || cfg.ApprovalSound || cfg.ApprovalSeconds != 90 {
 			t.Fatal(cfg)
 		}
 	}
 	for _, bad := range []string{
 		`{"approval_mode":"silent"}`, `{"approval_mode":""}`,
+		`{"approval_sound":"off"}`,
 		`{"approval_timeout_seconds":0}`, `{"queue_timeout_seconds":-1}`,
 		`{"typo":1}`, `{}{}`,
 	} {

@@ -179,6 +179,13 @@ void dialog_present(void) {
         g_get_monotonic_time() + 500 * G_TIME_SPAN_MILLISECOND;
 }
 
+void dialog_bell(void) {
+    gboolean enabled = FALSE;
+    GtkWidget *widget = GTK_WIDGET(window);
+    g_object_get(gtk_widget_get_settings(widget), "gtk-enable-event-sounds", &enabled, NULL);
+    if (enabled) gdk_display_beep(gtk_widget_get_display(widget));
+}
+
 int dialog_poll(int seconds) {
     if (seconds != last_second) {
         char text[32];

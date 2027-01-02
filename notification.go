@@ -28,7 +28,7 @@ func requestNotice(agent string, demo bool) reviewNotice {
 }
 
 // A notification can open the review window but cannot grant or deny access.
-func waitForReview(ctx context.Context, notice reviewNotice) (string, error) {
+func waitForReview(ctx context.Context, notice reviewNotice, sound bool) (string, error) {
 	bus, err := dbus.ConnectSessionBus()
 	if err != nil {
 		return "", errors.New("desktop notification service unavailable")
@@ -61,6 +61,11 @@ func waitForReview(ctx context.Context, notice reviewNotice) (string, error) {
 	hints := map[string]dbus.Variant{
 		"urgency":    dbus.MakeVariant(byte(2)),
 		"image-path": dbus.MakeVariant("1password"),
+	}
+	if sound {
+		hints["sound-name"] = dbus.MakeVariant("message-new-instant")
+	} else {
+		hints["suppress-sound"] = dbus.MakeVariant(true)
 	}
 	deadline, _ := ctx.Deadline()
 	var id uint32

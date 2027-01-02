@@ -43,7 +43,7 @@ make build
 ./op-reason --demo
 ```
 
-The default requires a desktop notification service that supports actions. The notification and review window share a 90-second timer. On GNOME the banner can appear over fullscreen apps and during Do Not Disturb.
+The default requires a desktop notification service that supports actions. The notification and review window share a 90-second timer. On GNOME the banner can appear over fullscreen apps and during Do Not Disturb. To silence the [approval sound](docs/usage.md#approval-sound), set `"approval_sound": false`.
 
 To open the window immediately, try `./op-reason --demo dialog`. Set [`approval_mode`](docs/usage.md#settings) to `"dialog"` to keep that behavior.
 

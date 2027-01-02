@@ -64,7 +64,7 @@ func showDialog(ctx context.Context, cfg config, notice reviewNotice, open func(
 		ctx, cancel = context.WithTimeout(ctx, cfg.approvalTimeout())
 		defer cancel()
 		deadline, _ = ctx.Deadline()
-		token, err := waitForReview(ctx, notice)
+		token, err := waitForReview(ctx, notice, cfg.ApprovalSound)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -87,6 +87,10 @@ func showDialog(ctx context.Context, cfg config, notice reviewNotice, open func(
 		return context.DeadlineExceeded
 	}
 	C.dialog_present()
+	// A notification already requested its own sound when the banner appeared.
+	if cfg.ApprovalMode == modeDialog && cfg.ApprovalSound {
+		C.dialog_bell()
+	}
 	tick := time.NewTicker(20 * time.Millisecond)
 	defer tick.Stop()
 	for {

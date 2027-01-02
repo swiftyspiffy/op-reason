@@ -14,7 +14,7 @@ import (
 )
 
 const opPath = "/usr/bin/op"
-const version = "0.2.0"
+const version = "0.2.1"
 
 const usage = `op-reason — approve one 1Password CLI request at a time
 

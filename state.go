@@ -22,6 +22,7 @@ const (
 
 type config struct {
 	ApprovalMode    string `json:"approval_mode"`
+	ApprovalSound   bool   `json:"approval_sound"`
 	ApprovalSeconds int    `json:"approval_timeout_seconds"`
 	QueueSeconds    int    `json:"queue_timeout_seconds"`
 	CommandSeconds  int    `json:"command_timeout_seconds"`
@@ -40,6 +41,7 @@ func (c config) queueTimeout() time.Duration { return time.Duration(c.QueueSecon
 func loadConfig() (config, error) {
 	cfg := config{
 		ApprovalMode:    modeNotification,
+		ApprovalSound:   true,
 		ApprovalSeconds: 90,
 		QueueSeconds:    120,
 		CommandSeconds:  300,
@@ -61,7 +63,7 @@ func loadConfig() (config, error) {
 		cfg.ApprovalSeconds < 1 || cfg.ApprovalSeconds > 3600 ||
 		cfg.QueueSeconds < 1 || cfg.QueueSeconds > 3600 ||
 		cfg.CommandSeconds < 1 || cfg.CommandSeconds > 86400 {
-		return cfg, errors.New("invalid op-reason config.json. Check approval_mode and timeout settings")
+		return cfg, errors.New("invalid op-reason config.json. Check approval_mode, approval_sound and timeout settings")
 	}
 	return cfg, nil
 }

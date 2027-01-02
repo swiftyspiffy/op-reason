@@ -98,6 +98,7 @@ The optional file `${XDG_CONFIG_HOME:-~/.config}/op-reason/config.json` accepts 
 ```json
 {
   "approval_mode": "notification",
+  "approval_sound": true,
   "approval_timeout_seconds": 90,
   "queue_timeout_seconds": 120,
   "command_timeout_seconds": 300
@@ -113,6 +114,12 @@ Click the banner or **Review request** to open the window. Neither button starts
 **Dialog** opens the window immediately with **Deny** focused. To use the original behavior, set `"approval_mode": "dialog"`. This mode works without a desktop notification service.
 
 The banner and review window use the 1Password icon from your desktop theme. If the icon is unavailable, the window shows a padlock.
+
+### Approval sound
+
+By default, op-reason requests one sound when a review starts. Notification mode uses the desktop's message sound. Dialog mode uses the system bell. Opening a notification or adding a sample to the queue preview does not play another sound.
+
+Set `"approval_sound": false` to silence both modes. Desktop sound settings and notification service support determine whether you hear the cue. You can test it with `./op-reason --demo`.
 
 ### Timeouts
 
